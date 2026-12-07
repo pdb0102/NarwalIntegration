@@ -6,10 +6,12 @@ one could be found.
 
 > **Scope: one unit.** Everything below was observed on ONE robot: Freo Z Ultra (CX7),
 > product key `hEA7OEshlx`, firmware `v01.13.11.02`, one account in the US region, iOS app
-> 2.10.90, between 2026-11-13 and 2026-11-17. Three vantage points were recorded at once: a
-> read-only listener on Narwal's cloud MQTT broker (the app's commands and the robot's
-> answers), the robot's local WebSocket on port 9002, and the phone's web traffic through an
-> intercepting proxy. Nothing here was tested on any other model or firmware. It is evidence,
+> 2.10.90 on 2026-11-16 and 2.11.90 on 2026-11-17 (not recorded for the two earlier days),
+> between 2026-11-13 and 2026-11-17. Recorded: a
+> read-only listener on Narwal's cloud MQTT broker in every session (the app's commands and the
+> robot's answers); the phone's web traffic through an intercepting proxy on 2026-11-16 and
+> 2026-11-17; and a poller on the robot's local WebSocket on 2026-11-17 from 15:09 (status,
+> timeline and current task; it did not read `config/get`). Nothing here was tested on any other model or firmware. It is evidence,
 > not a specification. (CX7 v01.13.11.02; @pdb0102, 2026-11)
 
 How sure each line is:
@@ -37,18 +39,21 @@ and map editing).
 | Change one setting | `config/set` | one field, or one composite block | `{1: 1}` (`08 01`) |
 | Read back | `config/get` | empty | the block, with the change in it |
 
-What was seen, every time (96 `config/set` messages from the app on three capture days):
+What was seen, every time (98 `config/set` messages from the app on four capture days: 14 on
+2026-11-13, 2 on 2026-11-14, 77 on 2026-11-16, 5 on 2026-11-17):
 
 - **One field or one block per `config/set`.** The app never sent two settings in one
   message. Where a single choice in the app covers two fields ("Auto-empty Frequency" →
   "Smart"), it sent two messages in the same second.
-- **A composite block is sent whole.** Changing one option on the "Freo Mind Mode" page
-  sends all of field 29; changing the rewash area sends all of field 18.
+- **Block 29 is sent whole.** Changing one option on the "Freo Mind Mode" page sends all of
+  field 29. Field 18 is not sent whole: a rewash change sends 18.1 and 18.2 only and the robot
+  keeps its 18.4 (six of six); a change of the room order sends 18.1, 18.2 and 18.4 (three of
+  three).
 - **Settings are saved at the tap** (or at "Confirm" where a sheet has one), not on leaving
   the page.
 - **The robot answered `{1: 1}` to every one**, and the app then sent `config/get`, usually
   within a second. The read-back showed the change every time.
-- **`config/get` answers over the local socket too** ([PROTOCOL.md](PROTOCOL.md) §9 "Answered locally", same unit; read again 2026-11-17).
+- **`config/get` answers over the local socket too** ([PROTOCOL.md](PROTOCOL.md) §9 "Answered locally", same unit; read again 2026-11-17, noted by hand: the local recordings here hold no `config/get`).
   **`config/set` over the local socket was not tried by us.** Every `config/set` below was
   sent by the app over the cloud broker.
 
@@ -66,13 +71,15 @@ absent (proto3 default). The app's `config/set` does send explicit zeros (`58 00
 ## 2. `config/set`: every field met
 
 Screen names are the pages under the app's "Settings". Dates are 2026-11-13 (`11-13`),
-2026-11-16 (`11-16`) and 2026-11-17 (`11-17`). All **P** unless marked.
+2026-11-14 (`11-14`), 2026-11-16 (`11-16`) and 2026-11-17 (`11-17`). All **P** unless marked. Where a sheet offers
+several options, the label of each number is taken from the order in which they were tapped,
+fixed at one end by a screenshot; those labels are L.
 
 ### 2.1 Single-value fields
 
 | Field | Screen › label | Values | Example bytes | Captured |
 |---|---|---|---|---|
-| 1 | (volume slider, "Language & Voice") | percent; values seen 58 to 100 (the slider's range is presumably 0 to 100; not seen) | `08 59` = 89 | 11-13, 14 changes |
+| 1 | (volume slider, "Language & Voice") | percent; values seen 58 to 100 (the slider's range is presumably 0 to 100; not seen) | `08 59` = 89 | 11-13 and 11-14, 16 changes |
 | 6 | General › "Plateau Mode" | 0 off, 1 on | `30 01` | 11-16 |
 | 7 | Base Station Settings › "Automatically Add Detergent" | 0 off, 1 on | `38 00` | 11-16 |
 | 8 | General › "Child Lock" | 0 off, 1 on | `40 01` | 11-16 |
@@ -230,12 +237,12 @@ allowed the choice all the same):
 
 | Screen › label | Topic | Body | |
 |---|---|---|---|
-| Language & Voice › a voice | `config/language/set_custom_voice` | `{1: language, 2: pack id, 3: version}`, e.g. `0a 02 65 6e 12 08 43 58 58 5f 30 30 30 31 1a 0b 30 33 2e 30 31 2e 30 32 2e 30 30` = `en`, `CXX_0001`, `03.01.02.00` | P, 11-13. Answer 1; answered 3 once, on switching back to a pack used shortly before (meaning unknown, seen once) |
+| Language & Voice › a voice | `config/language/set_custom_voice` | `{1: language, 2: pack id, 3: version}`, e.g. `0a 02 65 6e 12 08 43 58 58 5f 30 30 30 31 1a 0b 30 33 2e 30 31 2e 30 32 2e 30 30` = `en`, `CXX_0001`, `03.01.02.00` | P, 11-13 and 11-14, five sets. Answer 1; answered 3 once (11-13 17:01:58: `en` on the pack that had been set for `de` 41 s before; meaning unknown) |
 | (read back) | `config/language/get_current_voice_info` | empty | `{1: 1, 2: {1: language, 2: version, 4: pack id}}` P |
 | Device › "Locate Robot" | `common/yell` | empty | P, 11-17, three presses, each answered `{1: 1}` |
-| Device › "Restart Robot" | `common/reboot` | empty | P, 11-17 14:49:34, seen once. Answered `{1: 1}`; the robot was off the broker for about a minute (last status 14:49:39, first after 14:50:38) |
+| Device › "Restart Robot" | `common/reboot` | empty | P, 11-17 14:49:34, seen once. Answered `{1: 1}`; the robot was off the broker for about a minute (last status 14:49:39, first at 14:50:38) |
 | Accessory Management › "Replaced (timer reset)" | `consumable/reset_consumable_info` | `0a 03 12 01 18` = `{1: {2: [24]}}` | P, 11-16, seen once: item 24, the "Replaceable insert bin". Field 2 is the replace-item list of [PROTOCOL.md](PROTOCOL.md) §7. The hours left come from the web: [CLOUD-API.md](CLOUD-API.md) |
-| Experimental Functions › "Furniture/Floor Material Updates" | `map/check_map_update_info` | empty | L, from opening the page: answered `{2: <a map>}`, 15,923 bytes. An answer holding an update, and the message that accepts one, were not seen |
+| Experimental Functions › "Furniture/Floor Material Updates" | `map/check_map_update_info` | empty | L: sent as "Experimental Functions" was opened (11-17 15:02:15, by the screenshots' times; also seen on 11-13 16:20:10), with nothing more when this row was opened. Answered `{2: <a map>}`, 15,923 bytes (15,745 on 11-13). An answer holding an update, and the message that accepts one, were not seen |
 
 A two-letter language code reads as a nested message in a schema-free decoder (`pl` parses
 as `{14: 108}`). Treat field 1 as text.
@@ -390,8 +397,9 @@ If the 29.6 guess holds, it is the per-map switch behind the map editor's "Room 
 ([CLOUD-API.md](CLOUD-API.md) §9) · `bound_user_info` (the account; not reproduced).
 
 Several of these are plausible owners of the `config/get` fields that never moved (§3), but
-no value distinguishes them: eight of those nine fields read 1 and most of these keys read
-true.
+the values hardly tell them apart: eight of those nine fields read 1, and the keys read true,
+false or a small number. One pair stands out by value alone (G): field 2.19 reads 2, and
+`smart_clean_setting` is the only one of these keys to do so.
 No pairing is offered.
 
 **The `desired` side was stale on this unit.** It read `volume_percentage` 31, `pet_mode`
@@ -408,12 +416,12 @@ read.
 | App screen › row | What happened | |
 |---|---|---|
 | Device › "Device Location" | One web call per choice (`device/location/set`). Nothing over the broker. The robot's `config/get` 2.3 showed the new offset and country spelling two minutes later, by a road the broker listener did not hear. [CLOUD-API.md](CLOUD-API.md) §3 | P |
-| Device › "Area Unit" | Square Meter, Square Foot or Ping. Cycled through all three, 11-17 14:43: nothing sent, neither broker nor web. The app converts; the robot reports in its own units | P |
+| Device › "Area Unit" | Square Meter, Square Foot or Ping. Cycled through all three, 11-17 14:43: nothing sent to the robot or to an app service. The app converts; the robot reports in its own units | P |
 | Device › "Device sharing" | Web only. [CLOUD-API.md](CLOUD-API.md) §6 | P |
 | Privacy Settings › "Device Log Upload" | Written to the device shadow's `desired` side over the web. [CLOUD-API.md](CLOUD-API.md) §4 | P |
 | Privacy Settings › "User Experience Program", "Live Video & Real Photo Privacy Policy" | Web only. [CLOUD-API.md](CLOUD-API.md) §5 | P for the first (joined and left once); the second was read, not changed |
-| Map panel › 3D space › "Map selection" (Tracking period / Daytime / Night), "Map image quality" (Smooth / Balance / Clear) | "Night" chosen 11-17 15:46: nothing sent. App only. | P for "Map selection" (seen once); the rest not tested |
+| Map panel › 3D space › "Map selection" (Tracking period / Daytime / Night), "Map image quality" (Smooth / Balance / Clear) | "Night" chosen 11-17 15:46: nothing sent to the robot or to an app service (the taps were reported to Narwal's telemetry host). App only. | P for "Map selection" (seen once); the rest not tested |
 | Video › "Video function settings" › "Remote control speed" | Slider moved: no message, web or broker | P (seen once) |
 | Third-party Control (Amazon Alexa, Google Home, Siri) | Siri shortcuts are a list on Narwal's server. No Matter, no HomeKit. [CLOUD-API.md](CLOUD-API.md) §7 | P for Siri |
-| Schedule tab | Web only; the robot appears to start by its own clock. [CLOUD-API.md](CLOUD-API.md) §9 | P for "web only, no start command on the broker"; the rest L |
+| Schedule tab | Web only; the robot appears to start by its own clock. [CLOUD-API.md](CLOUD-API.md) §9 | P for "no schedule message and no start command on the broker" (while schedules were edited the app only read `map/get_editable_map` there); the rest L |
 | Accessory Management, hours left | From the web (`consumables/list`); only the reset is a robot message (§2.6) | L |

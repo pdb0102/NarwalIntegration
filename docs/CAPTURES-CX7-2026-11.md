@@ -5,7 +5,8 @@ Raw bytes behind the statements tagged "(CX7, `hEA7OEshlx`, v01.13.11.02; one un
 
 > **Scope: one robot.** Everything here was recorded on **one** Narwal Freo Z Ultra (hardware CX7,
 > product key `hEA7OEshlx`, firmware `v01.13.11.02`), with **one** account in the US region, driven
-> from the official iOS app (2.10.90), between 2026-11-13 and 2026-11-17. Nothing was tested on any
+> from the official iOS app (2.10.90 on 2026-11-16, 2.11.90 on 2026-11-17), between 2026-11-13 and
+> 2026-11-17. Nothing was tested on any
 > other model or firmware. It is evidence, not a specification: other units may differ.
 
 ## How these were captured
@@ -28,8 +29,8 @@ what and when:
   services. Those are in [`CLOUD-API.md`](CLOUD-API.md), not here.
 
 **A second client was on the broker.** Besides the official app, a second client of the same
-account was connected. It sends `common/active_robot_publish` every 50 s and makes reads of its
-own. The broker's envelope does not name the sender, so a read attributed to "the app" below
+account was connected. It sends `common/active_robot_publish` every 50 s; while it was the only
+client (2026-11-17 10:39 to 14:38) it sent nothing else. The broker's envelope does not name the sender, so a read attributed to "the app" below
 may in places be that client's. Every command and every settings change in these documents was
 timed against a named action by the owner in the app. The two keep-alive bodies, as recorded on
 2026-11-17:
@@ -40,11 +41,11 @@ timed against a named action by the owner in the app. The two keep-alive bodies,
   ×401, 10:39:40 to 16:15:31: the second client (every 50 s)
 0a0b08d00f10d00f18d00f400010e0d4031800
   = {1: {1: 2000, 2: 2000, 3: 2000, 8: 0}, 2: 60000, 3: 0}
-  ×186, 14:38:01 to 16:14:38: the app (every 30 to 31 s while it is open)
+  ×186, 14:38:01 to 16:14:38: the app (mostly every 30 to 31 s while it is open)
 ```
 
-The second client's form appears in the 2026-11-17 recording only; the recording of the afternoon
-of 2026-11-13 holds the app's form alone (177 times).
+The second client's form appears in the recordings of 2026-11-16 and 2026-11-17; the recording of
+2026-11-13 15:00 to 16:35 holds the app's form alone (177 times).
 
 What the bytes are:
 
@@ -63,8 +64,8 @@ What the bytes are:
   4 Hallway, 5 Toilet (the dock stands here), 6 Living Room, 7 Kitchen. Captures of 2026-11-13 use
   an older numbering (rooms were merged and split on 2026-11-16, which renumbers them; see
   [`MAP-FORMAT.md`](MAP-FORMAT.md)).
-- **The 2026-11-17 broker recording** runs from 10:39:34 to 15:39:35 and from 15:41:20 to
-  16:15:42. The gap of 1 min 45 s is where the listener reached its time limit and was started
+- **The 2026-11-17 broker recording** runs from 10:39:34 to 15:39:35 and from 15:41:23 to
+  16:15:42. The gap of 1 min 48 s is where the listener reached its time limit and was started
   again; the local poll kept running through it. The owner's actions in the app that day begin at
   14:38.
 
@@ -75,8 +76,9 @@ nobody isolated it), *a guess*.
 ## 1. A two-room start in a chosen order (2026-11-17 15:10)
 
 In the app: "Vacuum" ×1, Hallway chosen first and Toilet second in "Adjust cleaning sequence".
-Choosing and dragging the rooms on that screen sent nothing (15:04 to 15:09: no cloud message, no
-web call). The start:
+Choosing and dragging the rooms on that screen sent nothing to the robot (15:04 to 15:09: no
+command and no `config/set` on the cloud, only reads and keep-alives; on the web only the app's
+routine polls and its telemetry, which reported the saved order). The start:
 
 ```
 15:10:05  clean/start_clean  (76 bytes)
@@ -183,7 +185,7 @@ The block stood from 15:10:59 to 15:11:09, about 10 s. The 5 s local poll caught
   = {1: {1: 1794953427382066568, 2: 4, 3: {1: 16}, 8: 2}}
 15:10:34  0a1e08c6f489b4b694bdf41810041a0c08011208080110041801200238014003
   = {1: {1: 1794953434143816262, 2: 4, 3: {1: 1, 2: {1: 1, 2: 4, 3: 1, 4: 2}}, 7: 1, 8: 3}}
-15:10:58  (168 bytes; field 1.6 is the fault block of 2.1)  0aa5010882e8a0d29195bdf41810041a02081732…
+15:10:58  (168 bytes; field 1.6 has the code and level of the fault block of 2.1, and its text without the last line)  0aa5010882e8a0d29195bdf41810041a02081732…
   = {1: {1: <time>, 2: 4, 3: {1: 23}, 6: {1: 36765745, 2: 2, 3: <text>}, 8: 3}}
 15:11:08  0a1208e2d68be3b595bdf41810041a02081c4003
   = {1: {1: 1794953468333714274, 2: 4, 3: {1: 28}, 8: 3}}
@@ -244,7 +246,8 @@ local 15:14:29  field 3 = 080e6006         {1: 14, 12: 6}               field 11
 
 ### 3.1 Mop drying switched on and off from the app's Dock panel
 
-Robot docked at 100 %, no job. "Mop drying" then "End mop drying":
+Robot docked at 100 %, no cleaning job (the disinfection of the robot's dust bin was running).
+"Mop drying" then "End mop drying":
 
 ```
 15:23:30  supply/dry_mop  (0 bytes)
@@ -406,11 +409,14 @@ then every change until field 11 reads 1. Runs of 2026-11-13 (old room ids, seve
       16:09:57 {1: 2, 4: 8} 11=2  →  16:10:05 {1: 2, 4: 7} 11=2  →  16:10:06 {1: 2, 4: 7} 11=1
 ```
 
-Reading the table: `{1: 14, 12: 4}` is mop drying, `{1: 19, 18: 4}` dust-bag drying, `{1: 14, 12: 6}`
-dust-cabinet disinfection, `{1: 1, …}` standby. In every start field 11 keeps the value it had just
-before the start through the self test (`4: 8`, `5: 12`, `6: 12`, `7: 14`) and turns 1 as the robot
-leaves. Two starts show a change in between: 2026-11-13 15:43 (2, then 3 for 10 s as the mop wash
-began, then 2) and 16:28 (3, then 2 one second into the mop wash).
+Reading the table: `{1: 14, 12: 4}` is mop drying, `{1: 19, 18: 4}` the dock's dust-bag drying,
+`{1: 14, 12: 6}` the disinfection of the robot's dust bin (the app's "Dust cabinet disinfection"),
+`{1: 1, …}` standby. In these 20 starts field 11 keeps the value it had just before the start
+through the self test (`4: 8`, `5: 12`, `6: 12`, `7: 14`) and turns 1 as the robot leaves. Three
+starts show a change in between: 2026-11-13 15:01 (3, then 2 and 1 in the same second), 15:43 (2,
+then 3 for 10 s as the mop wash began, then 2) and 16:28 (3, then 2 one second into the mop wash).
+A start recorded later, on 2026-11-25, went 2, then 3 for four seconds during the auto-empty, then
+1.
 
 ### 3.5 Field 11 = 3 inside the long job of 2026-11-13 (vacuum then mop, "Freo Mind")
 
@@ -454,6 +460,25 @@ Field 11 read 3 from the second after docking for the whole recharge (10:58:08 t
 the start of two washes it read 3 for a few seconds (12:49:53 to 12:49:57; 13:43:21). While the
 wash stood paused it turned 3 at 13:46:53 and 13:56:01: 182 s and 181 s after the pause marker
 3.2 = 1 appeared (13:43:51, 13:53:00).
+
+### 3.6 Against "3 = the mops are being dried", and for "3 = charging"
+
+A mop drying two hours into its run, with field 11 = 2 throughout (2026-11-17 evening, battery
+100 %; local poll, then the cloud recording, which begins at 20:23:08):
+
+```
+local 20:20:26  field 3 = {1: 14, 12: 4}   field 11 = 2   field 46 = {1: {1: 135, 2: [{1: 9}, {1: 21}]}}
+      20:23:08  field 3 = {1: 14, 12: 4}   field 11 = 2   field 46 = {1: [{1: 135, 2: [{1: 9}, {1: 21}]}, {1: 138, 2: {1: 24}}]}
+local 20:24:12  field 3 = {1: 19, 18: 4}   field 11 = 2   (after `supply/dry_station_bag`, sent by us)
+      20:29:31  field 3 = {1: 14, 12: 4}   field 11 = 2   (after the app's `supply/dry_mop`; still 2 when the recording ends at 20:29:57)
+```
+
+The battery reading (field 2) through all cloud recordings, overlapping recordings counted once:
+it went up 120 times with the robot on the dock, each time in a message with field 11 = 3 and never
+in one with 2, and once more in the first message with 1 as the robot left the dock (61 → 62 at
+15:57:40, 2026-11-13). Docked below 100 % with field 11 = 2 (30 stretches on 2026-11-13, 54 min in
+all) it stayed level or fell in every stretch. On 2026-11-16 and 2026-11-17 it read 100 in every
+message.
 
 ## 4. Dock commands from the app's Dock panel (2026-11-17 15:23 to 15:42)
 
@@ -546,7 +571,8 @@ cleaning job (seven times that day, each answered `{1: 1}`; the robot stopped wh
   = {1: 1}
 ```
 
-So four request forms were seen: `{1: [3]}`, `{1: [1, 2]}`, `{2: [1, 2]}`, and an empty body.
+So five request forms were seen from the app: `{1: [3]}`, `{1: [1, 2]}`, `{1: [5]}` (section 13),
+`{2: [1, 2]}`, and an empty body.
 
 ## 5. Status states not yet in `PROTOCOL.md` (2026-11-17)
 
@@ -684,7 +710,7 @@ fields other than the counter (field 1), all messages: {3: 1, 6: 1, 7: 2} ×9; {
 ```
 
 The video view was opened at 15:33:51 and closed at about 15:37:26; opened again at 15:38:28 for
-the manual drive. The cloud recording has its gap from 15:39:35 to 15:41:20.
+the manual drive. The cloud recording has its gap from 15:39:35 to 15:41:23.
 
 ### 7.4 Map topics used by the app's editor and settings (content: [`MAP-FORMAT.md`](MAP-FORMAT.md))
 
@@ -725,7 +751,7 @@ cleaning in progress" and "Area1".
 ```
 
 The zone, read out: `{1: 2, 2: 1, 3: [4 corners], 4: [56 outline points]}`; corners (7, 3) (19, 3) (19, -13) (7, -13); the outline
-starts (7, 3) (8, 3) (9, 3) (10, 3) … and ends … (7, 0) (7, 1) (7, 2). A point with x or y = 0 omits that field.
+starts (7, 3) (8, 3) (9, 3) (10, 3) … and ends … (7, 0) (7, 1) (7, 2). The app sends a zero coordinate as 0; the robot's readbacks below leave the field out.
 
 Status, cloud:
 
@@ -775,7 +801,8 @@ The readbacks while the job ran:
 
 A cruise schedule with three points in the Kitchen was saved in the app for one minute ahead (a
 web call: [`CLOUD-API.md`](CLOUD-API.md)). No command to the robot appears in the cloud
-recording between 15:57 and 15:59:01; the only requests near the start are the app's two reads:
+recording between 15:57 and 15:59:01; the only requests near the start are three reads by the app
+(the two below and a `map/get_map`, all at 15:59:01):
 
 ```
 15:59:01  clean/current_clean_task/get  (empty body)
@@ -818,7 +845,7 @@ Timeline, cloud push:
 15:59:14  0a1208c390fed7b4e9bdf4181001200138014008
   = {1: {1: 1794956354260011075, 2: 1, 4: 1, 7: 1, 8: 8}}
 16:02:57  (166 bytes)  0aa301089e92b5ecf1efbdf418100532900108b1…
-  = {1: {1: <time>, 2: 5, 6: {1: 36765745, 2: 2, 3: <text as in section 2>}, 7: 1, 8: 9}}
+  = {1: {1: <time>, 2: 5, 6: {1: 36765745, 2: 2, 3: <text as in section 2, without its last line>}, 7: 1, 8: 9}}
      decoded head: {1: {1: 1794956576835848478, 2: 5, 6: {1: 36765745, 2: 2, 3: …
 16:02:58  0a1208d1fbb9cbf5efbdf41810041a02081c4009
   = {1: {1: 1794956577840463313, 2: 4, 3: {1: 28}, 8: 9}}
@@ -865,8 +892,10 @@ during the cruise: section 7.2.
 
 Two messages a second while a client kept the stream alive and something was running. The app was
 open and sending keep-alives from 14:38; the first `status/working_status` and the first
-`map/display_map` of the day arrived at 15:10:06, one second after the job was started. Every
-change in the set of fields present, with the message at that moment:
+`map/display_map` of the day arrived at 15:10:06, one second after the job was started. The
+changes in the set of fields present, with the message at that moment (28 of the day's 30; the
+other two are at 15:59:01, where the cruise's fields 7 and 20 appear, section 9, and at 16:09:58,
+`588c1568d08c0178d8049201009a0100` = `{11: 2700, 13: 18000, 15: 600, 18: '', 19: ''}`):
 
 ```
 15:10:06  68d08c0178d8049201009a0100
@@ -930,7 +959,8 @@ change in the set of fields present, with the message at that moment:
 Counters at known moments: field 10 read 1 at 15:14:27 (one second after the status went to
 `{1: 14, 12: 6}`), 545 at 15:23:31, 637 at 15:25:03, 719 at 15:26:25: it counted on through the mop
 drying of 15:23 to 15:25. Field 8 read 1 at 15:23:33 and 15:31:52 and 441 at 15:41:45, when the
-robot was being recalled after the manual drive (the drive began about 15:38:30).
+robot was being recalled after the manual drive (the video view was opened at 15:38:29; the drive
+shows in the status from 15:39:14).
 
 ## 11. Consumable reset and volume (2026-11-16, 2026-11-13)
 
@@ -1031,7 +1061,7 @@ local 20:24:12  field 3 = 0813900104   {1: 19, 18: 4}
                 field 46  0a0708900112020819
                         = {1: {1: 144, 2: {1: 25}}}
    (the Dock panel at 20:24: "Drying dock dust bag", about 5 hours; "Mop drying" offered again:
-    the mop drying had ended)
+    the mop drying's entry was gone one second after this command)
 -- sent by us
 local 20:24:33  task/force_end  0a020102 = {1: '0102'}   answer 12020102 = {2: '0102'}
 local 20:24:35  field 3 = 08011801   {1: 1, 3: 1}
@@ -1059,22 +1089,27 @@ together, with what was happening at the time:
 
 | Kind | Entries | Went with |
 |---|---|---|
-| 3 | 19 | a cleaning job (every job start recorded, start-and-cancel tests included) |
-| 4 | 7 | a return to the dock, after a recall or a cancelled start (field 3 `{1: 10, 10: n}`) |
+| 3 | 20 | a cleaning job (every job start recorded, start-and-cancel tests included) |
+| 4 | 7 | a return to the dock (field 3 `{1: 10, 10: n}`): six after `supply/recall`, the seventh began while the cloud listener was not connected |
 | 9 | 9 | mop washing or drying (`supply/wash_and_dry_mop`, `supply/dry_mop`, or after a mopping job) |
 | 12 | 2 | a dust emptying (`supply/dust_gathering`, 2026-11-13 16:21 and 2026-11-17 15:26) |
 | 13 | 2 | the robot driven by hand from the video view (2026-11-17 15:39 and 15:41) |
-| 24 | 7 | the dust-cabinet disinfection: by itself after each of the six vacuum-only jobs that ran to their end, and once from `supply/dry_dust_bag` (above) |
+| 24 | 7 | the disinfection of the robot's dust bin (the app's "Dust cabinet disinfection"): by itself after each of the six vacuum-only jobs that ran to their end, and once from `supply/dry_dust_bag` (above) |
 | 25 | 9 | the dock-bag drying: after each emptying (forced, or a job's auto-empty), and from `supply/dry_station_bag` |
 | 28 | 1 | a cruise started by a schedule (2026-11-17 15:59) |
 
 Task numbers of the dock-bag drying (kind 25), in order: 7, 3, 2 (2026-11-13), 23 (2026-11-16),
-8, 40, 45, 144, 149 (2026-11-17). No number was reused within a day. The number was absent (a 0,
-which protobuf leaves out) on the first job after the robot's restart from the app at 14:49 on
-2026-11-17 (the job of 15:10), on the first job recorded on 2026-11-13 (09:27), and on the two
-entries that followed the fault of 2026-11-13 16:05:05 (the job of 16:09, the emptying of 16:21).
-After the fault of 16:31:33 the next entry was 2. Low numbers followed each time.
+8, 40, 45, 144, 149 (2026-11-17). Within a day no number came twice, with one possible exception: 7
+stood from 09:28:02 until the fault of 2026-11-13 16:05 emptied field 46, and stood again from
+16:16:04 to 16:16:54, 16 s after the auto-empty of the next job but one. Either a new dock-bag
+drying carried 7 again or the morning's entry came back; the recordings cannot tell (the count of
+9 above takes it as the same entry). The number was absent (a 0, which protobuf leaves out) on the
+first job after the robot's restart from the app at 14:49 on 2026-11-17 (the job of 15:10), on the
+first job recorded on 2026-11-13 (09:27), and on the three entries that followed the fault of
+2026-11-13 16:05:05 (the jobs of 16:09 and 16:15 and the emptying of 16:21; the same fault came
+again at 16:10:14 and 16:16:53). After the fault of 16:31:33 the next entries were 22 (a mop-care
+entry that stood for one second, 16:31:35) and 2 (the bag drying of 16:33:50).
 
-Field 46's `3: 1` and field 32: in every one of the 80,867 status messages recorded (both
-sources), an entry of field 46 carried `3: 1` exactly when field 32 held an entry with `2: 1`
+Field 46's `3: 1` and field 32: in every one of the 81,663 status messages recorded to 2026-11-17 (both
+sources, overlapping recordings counted once), an entry of field 46 carried `3: 1` exactly when field 32 held an entry with `2: 1`
 (paused), such as `{1: 19, 2: 1, 18: 4}` while the app read "Dust bag drying paused" (§5.2).

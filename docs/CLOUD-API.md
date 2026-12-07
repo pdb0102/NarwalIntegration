@@ -9,14 +9,14 @@ account's login, they are undocumented, and they can change without notice.
 
 > **Scope: one unit, one account.** Everything below was observed on ONE robot: Freo Z
 > Ultra (CX7), product key `hEA7OEshlx`, firmware `v01.13.11.02`, one account in the US
-> region, iOS app 2.10.90, on 2026-11-16 and 2026-11-17 (the robot's own traffic on
-> 2026-11-13 and 2026-11-14). Three vantage points were recorded at once: the phone's web
+> region, iOS app 2.10.90 on 2026-11-16 and 2.11.90 on 2026-11-17 (the robot's own traffic on
+> 2026-11-13 and 2026-11-14). Recorded: the phone's web
 > traffic through an intercepting proxy (the phone trusted the proxy's root; the app does not
-> pin certificates), a read-only listener on Narwal's cloud MQTT broker, and a poller on the
-> robot's local WebSocket. Nothing was tested on another model, firmware, region or the
-> Android app. Besides the app, a second client of the same account was on the broker
-> throughout; it makes no web calls through the phone, so the web calls here are the app's,
-> but broker reads timed near a web call may be that client's. It is evidence, not a specification. (CX7 v01.13.11.02; @pdb0102, 2026-11)
+> pin certificates), a read-only listener on Narwal's cloud MQTT broker, and, on 2026-11-17 from
+> 15:09, a poller on the robot's local WebSocket. Nothing was tested on another model, firmware,
+> region or the Android app. Besides the app, a second client of the same account was on the
+> broker on 2026-11-16 and 2026-11-17; it makes no web calls through the phone and sent nothing
+> but keep-alives, so the web calls and the broker reads here are the app's. It is evidence, not a specification. (CX7 v01.13.11.02; @pdb0102, 2026-11)
 
 How sure each line is: **P** = confirmed by an app action (one thing done in the app, this
 call captured), **L** = likely (matched by value, name or timing), **G** = a guess.
@@ -40,19 +40,20 @@ Read from the phone (all TLS):
 |---|---|
 | `us-app.narwaltech.com` | most calls below: device shadow, policies, sharing, shortcuts, schedules, video setup, statistics, picture keys |
 | `us-app-sweeper.narwaltech.com` | location, city list, consumables, task records, cleaning report, stored per-device settings data (§12) |
-| `us-op.narwaltech.com` | one call seen, a per-part lookup that answered 404 (§8) |
+| `us-op.narwaltech.com` | promotions, splash, site and service-message counters at app start; and the per-part lookup that answered 404 (§8) |
 | `us-appbury.narwaltech.com`, `us-idass.narwaltech.com` | contacted by the app; calls not catalogued here |
 | `us-01.mqtt.narwaltech.com:8883` | the app's own broker connection (the topics of [PROTOCOL.md](PROTOCOL.md) §3) |
 | `public.itls…aliyuncs.com:1883`, `api-iot…`, `living-account…` (Alibaba IoT) | contacted by the app; purpose not established |
 | names under `rtnsvc.com` (`ap-america-tls`, `ap-tds-na`, `report-america`, …; nine in all) | Agora, during live video (§11) |
 | S3 buckets `narwal-device-media-resized`, `narwal-general-public` | pictures (§11) |
-| `narwalroboticsus.zendesk.com` | "Help Center" pages |
+| `narwalroboticsus.zendesk.com` | the support SDK's settings, fetched at app start |
 
 The app resolves its hosts through Alibaba's HTTPS name service, not ordinary DNS (L: from
 the phone's capture of 2026-11-16, as recorded in the capture log; not re-examined).
 
 Looked up or contacted by the robot itself (seen at the gateway and DNS, 2026-11-13/14):
-`us-01.mqtt`, `us-02.mqtt`, `us-mqtt` (the broker), `us.device.narwaltech.com`,
+`us-02.mqtt` (the broker the robot used; `us-01.mqtt` and `us-mqtt` were noted too but are not in
+the gateway's records), `report-edge.agora.io`, `us.device.narwaltech.com`,
 `us-open-data.narwaltech.com`, `us-open.narwaltech.com`, `us-sweeper.narwaltech.com`,
 `narwal-general-public-cdn.narwal.com` (voice packs),
 `narwal-robot-logs-10.oss-us-west-1.aliyuncs.com` (log upload), several NTP servers, and
@@ -63,8 +64,8 @@ one fixed UDP destination on port 9700. None of these connections is described h
 product key and device id, spelled `product_id` / `device_id` on some services and
 `productId` / `deviceId` on others; the spelling is given per call because it is not
 uniform. Answers are JSON, usually
-`{"code": 0, "msg": …, "err_code": …, "result": …, "success": true}`; a few use `"data"`
-instead of `"result"`.
+`{"code": 0, "msg": …, "result": …, "success": true}`, about a third of them with `"err_code"` as
+well; a few use `"data"` instead of `"result"`.
 
 ---
 
@@ -72,17 +73,20 @@ instead of `"result"`.
 
 - **The app's device query.** After "Restart Robot" (2026-11-17 14:49:34, `common/reboot`
   over the broker) the app asked Narwal's device service for the device once, at 14:50:09,
-  30 s after the command and while the robot was still off the air:
+  35 s after the command and while the robot was still off the air:
   `GET us-app.narwaltech.com/iot-platform/device-server/v1/device/getDeviceByParams?productId=hEA7OEshlx&deviceId=<device_id>`
   (seen once; seen in the phone's capture, 2026-11-17; the answer was not read). It is listed so that
   nobody assumes the restart itself is a web call. It is not: [SETTINGS.md](SETTINGS.md) §2.6.
-- **Firmware versions the app shows** come from the robot, not the web: on opening Settings
-  the app sent `common/upgrade/get_firmware_version` over the broker (the topic
-  [PROTOCOL.md](PROTOCOL.md) §9 already lists as answered locally).
-- **A firmware update check and the voice-pack download are the robot's own business**, not
-  the app's: no web call of the app was seen for either. After
+- **Firmware versions.** The app asks Narwal for an update at start-up and each time Settings
+  opens (`GET us-app.narwaltech.com/app-ota-server/v1/firmware/upgrade/check?productId&deviceId`,
+  answer `"result": null` here; 10 times), in the same second in which it reads
+  `common/upgrade/get_firmware_version` from the robot over the broker (19 times in the recordings;
+  the topic [PROTOCOL.md](PROTOCOL.md) §9 already lists as answered locally). The version string is on
+  both roads (the app's device-info poll answers `firmware_version` too); which one the app shows
+  was not established.
+- **The voice-pack download is the robot's own business**, not the app's. After
   `config/language/set_custom_voice` over the broker ([SETTINGS.md](SETTINGS.md) §2.6) only
-  the three short values travel; the robot fetches the pack itself (about 17 MB, seen at the
+  the three short values travel; the robot fetches the pack itself (about 18 MB, seen at the
   gateway as a download by the robot, 2026-11-13). The robot's own connections are outside
   this document (§13).
 
@@ -110,8 +114,8 @@ App: Settings › Device › "Device Location" (a searchable city list with UTC 
 The second call was the same shape with `"country_code": "us"`, `"country": "United States"`,
 `"offset": "UTC -07:00"`, `"timezone": "America/Denver"` and the home city.
 
-**On the broker at the same moment: nothing.** The listener heard no `config/set` and no
-other command between 14:41:27 and 14:43.
+**On the broker at the same moment: nothing that writes.** The listener heard no `config/set`
+between 14:41:27 and 14:44, only the app's reads (`config/get`, status) and keep-alives.
 
 **The robot's own copy changed all the same.** `config/get` field 2.3 holds a location
 ([SETTINGS.md](SETTINGS.md) §3):
@@ -137,7 +141,7 @@ A client that talks only to the robot cannot set the location the app's way.
 
 A server-side copy of the robot's settings with a `desired` side (what a client asked for)
 and a `reported` side (what the robot says it has), 45 keys each on this unit, plus a time
-stamp per key. The key list, with the pairing to `config/set` fields, is in
+stamp per `reported` key (and for the few `desired` keys ever written). The key list, with the pairing to `config/set` fields, is in
 [SETTINGS.md](SETTINGS.md) §4.
 
 ### Read
@@ -177,7 +181,7 @@ on:  the same with tracingEvent, log, bag, minidump, coreDump, data = true; "idc
 
 - One switch, seven flags; six follow it. The request spells them in camel case
   (`tracingEvent`, `coreDump`); the shadow as read spells them `tracing_event`, `core_dump`.
-- **`idc` is unexplained.** It was false before, during and after. The owner's guess: it
+- **`idc` is unexplained.** It was false in the one read of the shadow, before the switch. The owner's guess: it
   belongs to the "User Experience Program" (§5), which is not joined on this account.
   Consistent, unproven: the shadow was not read during the 24 seconds the programme was
   joined.
@@ -210,7 +214,9 @@ POST us-app.narwaltech.com/user-device-platform-server/policy/getPolicyStatus
 | 8 | "Live Video & Real Photo Privacy Policy" | 1 = authorized |
 | 5 | "User Experience Program" | 2 = not authorized |
 
-Type 8 by elimination and by the app's row reading "Authorized" (L); type 5 confirmed by
+The page's read is two requests, one for type 8 and one for type 5; a request for types 3, 5 and 8
+goes out at every app start. Type 8 by the answer's `policy_name` (the live-video and real-photo
+agreement, P) and by the app's row reading "Authorized"; type 3 is the device privacy agreement; type 5 confirmed by
 the write below (P).
 
 **Write** (P: joined at 14:55:44, withdrew at 14:56:08, one call each):
@@ -244,7 +250,7 @@ App: Settings › Device › "Device sharing" › "Add family member" › "Send 
   Try again."
 - The same text check runs when a room is given a typed name in the map editor
   ([MAP-FORMAT.md](MAP-FORMAT.md)).
-- **On the broker: nothing.**
+- **On the broker: nothing but the app's status reads.**
 
 ---
 
@@ -262,8 +268,8 @@ POST us-app.narwaltech.com/app-settings-app-server/v1/setSweeperExtend
 ```
 
 - The `GET` goes out on opening "Third-party Control" (L). The `POST` goes out on opening
-  the "Siri" tile with nothing changed, and again after every add or delete: **the whole
-  list is saved each time** (P).
+  the "Siri" tile with nothing changed, and again after the one add and the one delete made: **the
+  whole list is saved each time** (P).
 - One shortcut, as added through Apple's "Add to Siri" sheet at 14:59:52:
 
   ```json
@@ -291,7 +297,7 @@ POST us-app.narwaltech.com/app-settings-app-server/v1/setSweeperExtend
   entry; its edit pencil opened and closed an empty sheet. The phrase was gone from Siri,
   the entry stayed on Narwal's server. Harmless.
 - No Matter or HomeKit tile exists on this unit.
-- **On the broker: nothing.**
+- **On the broker: nothing but the app's status reads.**
 
 ---
 
@@ -307,7 +313,7 @@ life percentages truly cloud-only?": on this unit the app took them from the web
 | What | Where it came from | |
 |---|---|---|
 | The list of parts with hours or days left | `POST us-app-sweeper.narwaltech.com/consumables-management-app-server/v3/consumables/list` with body `{product_id, device_id, language: "en", is_up_down_water: 0, is_dust_box: false, is_dust_bag: false}` | L: called on opening the page. The robot's own `consumable/get_consumable_info` answers that evening were all empty (`0a 00`), before and after the reset, while the page showed hours for every part and 0 h for one |
-| One part's page | `POST us-app-sweeper.narwaltech.com/consumables-management-app-server/v1/consumables/detail` with body `{product_id, device_id, type: <n>, language, consumables_code: "<code>", is_dust_box, is_dust_bag}` | L: called on opening a part; `type` 115, 22, 23 and 20 were seen. The answer was not read |
+| One part's page | `POST us-app-sweeper.narwaltech.com/consumables-management-app-server/v1/consumables/detail` with body `{product_id, device_id, type: <n>, language, consumables_code: "<code>", is_dust_box, is_dust_bag}` | L: called on opening a part; `type` 104, 115, 22, 23 and 20 were seen on 2026-11-17, and 24, 1, 2 and 3 on 2026-11-16. The `us-op` lookup followed each one and answered 404 every time (12 of 12). The answer was not read |
 | A shop link for the part (by the path; G) | `GET us-op.narwaltech.com/api/app-web/operate/consumablesProduct/getByPidAndType?pid=hEA7OEshlx&type=<n>` | answered 404 for each type on this unit |
 | "Replaced (timer reset)" | broker: `consumable/reset_consumable_info`, body `0a 03 12 01 18` = `{1: {2: [24]}}`, answered `{1: 1}` | P, seen once |
 | After the reset | broker: `consumable/get_consumable_info` → empty (`0a 00`) | P |
@@ -318,9 +324,12 @@ answers of `list` and `detail` were not read beyond the following, which is from
 
 `consumables/list` answers a list with, per part: a name, a `type` number,
 `total_duration`, `usage_duration`, texts and icons, and flags for showing a bar and a
-reset button. **The `type` numbers are not the robot's item numbers**: 22, 23, 106, 107,
-115, 117 and others were seen, against 1 to 24 in the broker command
-([PROTOCOL.md](PROTOCOL.md) §7). The mapping between the two was not worked out.
+reset button. **For the parts numbered below 100 the web `type` is the robot's
+`ConsumableReplaceItem` number** ([PROTOCOL.md](PROTOCOL.md) §7): P for 24, because the reset of
+item 24 over the broker (22:02:25) set the web `usage_duration` of type 24 from 19,849,490 to 0
+between the list reads of 22:02:01 and 22:03:02, with no web write by the app in between; L by
+name for 1, 2, 3, 5, 20, 22 and 23. Types 104, 106, 107, 113, 115 and 117 exist only on the web
+side.
 
 So on this unit: the reset is a robot-topic command (seen over the cloud broker; not tried
 locally). It carried item 24, "inner dust box" in [PROTOCOL.md](PROTOCOL.md)'s list, shown by
@@ -333,8 +342,10 @@ cleaned, so a "maintain item" reset (field 1 of the same body, by the layout) wa
 ## 9. Schedules
 
 App: the "Schedule" tab ("Scheduled Plan": all, clean, cruise). 2026-11-17 15:52 to 15:59.
-**No broker message at any point while schedules were added, changed, switched or
-deleted** (15:52 to 15:56). `schedule/clean_schedule/get` is silent on this unit
+**No broker message that carries a schedule at any point while schedules were added, changed,
+switched or deleted** (15:52 to 15:59): the app only read `map/get_editable_map` (three times:
+on opening the tab and before each of the two saves of the cleaning schedule) and polled the
+status. `schedule/clean_schedule/get` is silent on this unit
 ([PROTOCOL.md](PROTOCOL.md) §9 "Silent on CX7"); this is where schedules live instead.
 
 | Action | Call | |
@@ -382,7 +393,8 @@ Added 15:54:09: 18:00 the same day, one room, the app's "Vacuum and mop" with Fr
   (`TASK_TYPE_SCHEDULED`), and the trigger `SCHEDULE_TRIGGER_TYPE_CRON`. Only the values
   in this one schedule were seen; the other enum members were not.
 - **The cron line** is Quartz-style with a year: second, minute, hour, day, month, weekday,
-  year, in the zone given by `timezone`. A repeating schedule's line was not captured.
+  year, in the device's local time (18:00 was sent as hour 18; the request itself carries no
+  zone). A repeating schedule's line was not captured.
 - `zoneId` is a room id of that day's map. Room ids are per map and changed on this robot
   when rooms were merged and split ([MAP-FORMAT.md](MAP-FORMAT.md)).
 
@@ -417,7 +429,8 @@ The cruise schedule was moved to one minute ahead and ran at 15:59 (seen once).
   clock. P only for the absence of a start command on the topics the listener subscribes to.
 - The server sent the phone a push notification ("The scheduled task you have reserved
   starts").
-- **A one-time schedule shows switched off after it has fired.**
+- **A one-time schedule shows switched off after it has fired** (in the app; the server's list
+  still returned it with `"enable": true` a minute after it had fired).
 - What the robot then reported over the broker and the local socket (main state 24, the
   planned route on `status/point_navi_plan_traj`) belongs to [PROTOCOL.md](PROTOCOL.md).
 - How the robot received the schedule is not seen. The two list names are also keys of the
@@ -427,7 +440,9 @@ The cruise schedule was moved to one minute ahead and ran at 15:59 (seen once).
 
 ## 10. Task records, cleaning reports, statistics
 
-All web only: nothing was asked of the robot when these screens were opened.
+The lists and statistics are web only. Opening one job's report also sent `map/enable_temp_map`
+`{1: 1, 2: {1: <map id>, 2: <map generate time>}}` over the broker (seen 7 times, answered
+`{1: 2}` each time; three of the seven are tied to an opened report; meaning not worked out).
 
 ### The list: "Task record"
 
@@ -491,10 +506,11 @@ Type 3 was not sent by any tab. Fifteen records came back on page 1. Each record
 
 | Call | When | Answer |
 |---|---|---|
-| `GET us-app.narwaltech.com/sweeper-map-scheme-app-server/v2/work_record/getLatestRecord` | opening a just-finished job's report (16:13:34) | one record, same fields as above. For the zone job: `region_type: 2`, `area: 0.8`, `duration: 101` |
+| `GET us-app.narwaltech.com/sweeper-map-scheme-app-server/v2/work_record/getLatestRecord` | opening the History tab, for its "latest task" card (15:50:13 and 16:13:34) | one record, same fields as above. For the zone job: `region_type: 2`, `area: 0.8`, `duration: 101` |
 | `GET us-app.narwaltech.com/clean-record-app-server/v1/deviceFile/getRecordSummer?device_id=<device_id>&product_id=hEA7OEshlx&zone=UTC-7&date=2026-11-17&map_id=1` | opening the record page and using its calendar (three times) | `"result": null` each time; what it holds when filled was not seen |
 
-The calendar made no call that lists days with records.
+One call may list the days with records: `GET …/clean-record-app-server/v1/deviceFile/getTimeline`,
+sent once on opening the record page (15:18:18) and answered with an empty list.
 
 ### The report: `clean-record/detail`
 
@@ -518,7 +534,7 @@ every part named. The **map-related names** (`resolution`, `width`, `height`, `b
 |---|---|
 | Identity | `id`, `record_id`, `report_id`, `mission_id`, `device_id`, `product_id`, `user_id`, `custom_name`, `version`, `created_time`, `clean_record_path`, `extension_string` |
 | Time, size, result | `start_time`, `end_time`, `duration`, `area`, `percent` (100), `task_res` (1), `status`, `error_code` (0), `scenario_error_code`, `exception_info_list[]`, `type_for_pause_too_long_end`, `is_continued_task` |
-| What was asked | `task_type`, `record_type`, `region_type`, `clean_trigger_type` (1), `schedule_task_id`, `schedule_task_result`, `clean_task` (as above), `init_clean_param`, `clean_order`, `clean_params[] {zone_id, sweep_times, mop_times, mode, mop_mode, sweep_mode}`, `zone_infos[] {mode, actual_zone, original_zone}` |
+| What was asked | `task_type`, `record_type`, `region_type`, `clean_trigger_type` (1), `schedule_task_id`, `schedule_task_result`, `clean_task` (as above; in the report its `param` also has `enable_heavy_dirty_clean`), `init_clean_param`, `clean_order`, `clean_params[] {zone_id, sweep_times, mop_times, mode, mop_mode, sweep_mode}`, `zone_infos[] {mode, actual_zone, original_zone}` |
 | What was done | `clean_times[] {zone_id, sweep_times, mop_times}`, `room_clean_events[] {room_clean_event_type, room_id, index, clean_times, second_clean_region, sub_room_id}`, `uncleaned_zones[]`, `robot_trapped_points[]`, `max_dirty_level` (5), `up_obstacle_detected`, `clean_with_mapping_result`, `clean_event_msgs[]` |
 | The track | `robot_trajectory` (text, 584 characters here), `robot_trajectory_format` (2), `trajectory_infos[] {trajectory_type, index, group_id, clean_count, direction}`, `trajectory_arcs`, `trajectory_start_indices[]`, `origin_robot_trajectory`, `origin_trajectory`, `origin_trajectory_infos`, `enable_clean_trajectory_display` |
 | Timeline and highlights | `time_line_status {robot_event_list}`, `event_extraction {lightspot, postposition_action}` |
@@ -540,7 +556,7 @@ per-job area were not seen locally on this unit.
 
 ### Statistics: the "History" tab
 
-2026-11-17 15:50. Opening the tab made five calls to
+2026-11-17 15:50 and 16:13. Opening the tab made the `getLatestRecord` call above and five calls to
 `us-app.narwaltech.com/clean-record-statistics-server/<v>/robot-journey/<name>`, all `GET`, each
 with the device id and product key (paths as seen in the phone's capture, 2026-11-17):
 
@@ -562,7 +578,7 @@ Narwal's server; the robot was not seen to offer them over the broker or locally
 ### Live video
 
 App: the main screen's "Video" button, which asks for a PIN set earlier. 2026-11-17 15:33
-to 15:37. Values were never written down; names and lengths only.
+to 15:44, three streaming runs. Values were never written down; names and lengths only.
 
 | Time | Call | |
 |---|---|---|
@@ -577,27 +593,35 @@ to 15:37. Values were never written down; names and lengths only.
   `rtnsvc.com` in the same second; the app ships Agora's SDK. `salt` and `securityKey` look
   like Agora's built-in media encryption (G).
 - **Media travels through Agora's servers, also when phone and robot are in the same
-  house** (L): the picture arrived at the phone as UDP from an outside address, about
-  10.5 MB in eight minutes, 0.55 MB back.
+  house** (L): the picture arrived at the phone as UDP from an outside address. How much was not
+  settled: one measurement at the gateway and the app's own counters disagree.
 - **The PIN is sent to Narwal's server; no check by the robot was seen** (P for the web
   call, `checkPassword`).
-- **On the broker: no start command.** The listener heard nothing that tells the robot to
-  begin; it must be told on a topic outside the listener's list, or by another road. The
-  robot broadcast `status/streaming_info` once a second while it streamed (198 reports from
-  15:33:52 to 15:37:26, with one gap while the app was in the video settings and the album).
-  Field 1 is a counter. The other fields took five shapes in the 423 messages of the day
-  (video, manual driving and the cruise together): `{3: 1, 4: 1, 6: 2, 7: 2}` 350 times,
-  `{7: 2}` 31, `{3: 1, 4: 1, 6: 2, 7: 1}` 24, `{3: 1, 6: 1, 7: 2}` 9 (the first seconds of
-  the first viewing), `{3: 1, 4: 1, 5: 1, 6: 3, 7: 2}` 9. Their meanings were not worked out.
+- **On the broker: no start command.** The only app message near the start was
+  `common/notify_app_event` `{1: 2}` (15:33:44, and 15:38:29 when streaming resumed), which the
+  app also sends when it starts up; one of the three streaming runs began without it. The robot
+  must be told on a topic outside the listener's list, or by another road. On the web side
+  `channel/start` was posted at 15:33:51, 15:35:18 (after the album), 15:35:51 (after the
+  settings page) and 15:38:28. The robot broadcast `status/streaming_info` about once a second
+  while it streamed: 423 messages in three runs, 15:33:52 to 15:35:34, 15:35:52 to 15:37:26, and
+  15:38:29 to 15:44:00; the third is cut in the recording by the listener's outage from 15:39:35
+  to 15:41:23. Field 1 is a counter. The other fields took five shapes: `{3: 1, 4: 1, 6: 2, 7: 2}`
+  350 times, `{7: 2}` 31 (at the end of a run), `{3: 1, 4: 1, 6: 2, 7: 1}` 24,
+  `{3: 1, 6: 1, 7: 2}` 9 (three at the start of each run), `{3: 1, 4: 1, 5: 1, 6: 3, 7: 2}` 9.
+  Their meanings were not worked out.
 - **Coming back to the picture asks for a new channel each time** (`channel/start` again at
   15:35:18 and 15:35:51).
 - **Closing the video sends nothing to Narwal**: no web call and no broker message after
   the close button. The phone leaves the channel and `status/streaming_info` stops.
 - While a viewer is connected the robot says "The camera is in use" at intervals (heard by
   the owner).
-- **Driving by hand from the video view** produced no drive command on any topic the
-  listener has and no web call, only a busier channel in both directions. The commands most
-  likely ride inside the Agora channel (G). What the robot's status showed meanwhile is in
+- **Driving by hand from the video view.** Entering manual drive is an MQTT request on a topic
+  the listener does not subscribe to: `telecontrol/set_manual_control_mode` with the value name
+  `MANUAL_CONTROL_MODE_JOYSTICK`, five requests (15:39:12, 15:39:14 three times, 15:41:46), each
+  answered by the robot. This is known from the app's own request log, which it posts to its
+  telemetry host (`us-appbury`), not from the broker recording. Not seen: the body, and how the
+  stick movements themselves travel (the same log holds no further `telecontrol/…` request; the
+  Agora channel remains a guess). What the robot's status showed meanwhile is in
   [PROTOCOL.md](PROTOCOL.md).
 - "Video function settings" offers "Reset password", "Photo and video watermarks" and
   "Remote control speed". Only the slider was moved: nothing sent.
@@ -611,9 +635,8 @@ token and Agora. What remains locally is `developer/take_picture`
 | What | Call or address | |
 |---|---|---|
 | The album | `GET us-app.narwaltech.com/clean-record-app-server/v2/deviceFile/listMedia?product_id=hEA7OEshlx&device_id=<device_id>&type=…` | L: on opening the album from the video view. The answer was 102 bytes, i.e. an empty list on this account; its fields were not read (seen in the phone's capture, 2026-11-17) |
-| Cruise thumbnails | an S3 bucket host beginning `narwal-device-media-resized`, path `album/hEA7OEshlx/<device_id>/cruise/image/<job stamp>-<point>-<n>.jpg`, time-limited signed query parameters, several per point (n = 0 to 3) | P: fetched by the app while a cruise ran (2026-11-17 15:59 to 16:04) |
-| A cruise's full picture | a host beginning `narwal-general-public`, path `device/video/hEA7OEshlx/<device_id>/<stamp>_…_5_1.jpg.nenc` | P, same cruise |
-| A detected object's picture | the same bucket, `device/video/hEA7OEshlx/<device_id>/<number>.nenc`; the address is handed out by the robot in its `map/get_vision_image` answer over the broker | P (2026-11-13) |
+| Cruise thumbnails | an S3 bucket host beginning `narwal-device-media-resized`, path `album/hEA7OEshlx/<device_id>/cruise/image/<job stamp>-<point>-<n>.jpg`, time-limited signed query parameters, several per point (n = 0 to 3) | P: fetched by the app in one burst at the end of a cruise (2026-11-17 16:03:26). The addresses come from `GET us-app.narwaltech.com/clean-record-app-server/v1/tourTask/listMedia?product_id&device_id&task_id`: an empty list at 15:59:02, 12 entries at 16:03:25 |
+| A detected object's picture (also the one asked for during the cruise) | a host beginning `narwal-general-public`, path `device/video/hEA7OEshlx/<device_id>/<stamp>_<number>_<n>_<object number>.jpg.nenc`, no signature in the address; the address is handed out by the robot in its `map/get_vision_image` answer over the broker | P (seven on 2026-11-13, one on 2026-11-17 16:03:32) |
 | The key for `.nenc` files | `POST us-app.narwaltech.com/iot-platform/iot-device-key-manage-server/v2/device/secret/key/get {productId, deviceId, keyName: 1, publicKey}` → `{keyName, aesSecretCiphertext, ivCiphertext, secretKeyCiphertext}` (names only) | P: the app calls it; it was also sent once by a client of ours (2026-11-16) |
 
 - A `.nenc` file is encrypted: a 256-byte wrapped key, then the JPEG in AES-CBC. The layout
@@ -640,13 +663,19 @@ The map itself, and every edit to it, travels over the broker
 
 | Call | When | |
 |---|---|---|
-| `POST us-app.narwaltech.com/business-sweeper-app-platform-server/general-feature/v1/getDynamicResource` | opening the Map panel, and at app start | request about 2.7 kB, answer about 25 kB; contents not read |
-| `GET us-app.narwaltech.com/sweeper-map-scheme-app-server/v1/getRoomCleanInfoOfMap?device_id&product_id&map_generate_time` | trigger not recorded | `result: [{id, map_id, map_generate_time, room_clean_time_array: [{room_id, last_sweep_time, last_mop_time, last_maintain_time}]}]`: one entry per room (7), a last-vacuumed, last-mopped and last-maintained time each. All three were null for every room in the answer seen, so the units and whether it is ever filled are unknown |
-| `GET us-app-sweeper.narwaltech.com/device-setting/v2/getData?product_id&device_id&setting_data_type=room_custom_cleanparams&map_id=1&map_generate_time=…` | switching the map view to "3D space" (2026-11-17 15:44:22) | `result` null on this account. By its name, per-room cleaning parameters kept on the server (G) |
+| `POST us-app.narwaltech.com/business-sweeper-app-platform-server/general-feature/v1/getDynamicResource` | opening the Map panel | request about 2.7 kB, answer about 25 kB; contents not read (at app start the app sends several short one-key requests to the same path) |
+| `GET us-app.narwaltech.com/sweeper-map-scheme-app-server/v1/getRoomCleanInfoOfMap?device_id&product_id&map_generate_time` | at every map load, paired with `getData` below (92 times) | `result: [{id, map_id, map_generate_time, room_clean_time_array: [{room_id, last_sweep_time, last_mop_time, last_maintain_time}]}]`: one entry per room, a last-vacuumed, last-mopped and last-maintained time each. `last_sweep_time` is the end of the last vacuum job in that room, in seconds since epoch (filled in all 92 answers; P for three jobs); the other two were null throughout (no mopping job fell in these two days) |
+| `GET us-app-sweeper.narwaltech.com/device-setting/v2/getData?product_id&device_id&setting_data_type=room_custom_cleanparams&map_id=1&map_generate_time=…` | at every map load (92 times; at 15:44:22, the switch to "3D space", it came with `vision-data/get` instead of `getRoomCleanInfoOfMap`) | `result` null on this account. By its name, per-room cleaning parameters kept on the server (G) |
 | `GET us-app.narwaltech.com/device-map/map/sweeper/vision-data/get?device_id&product_id&map_id` | the same moment; 894 bytes | `result {map_id, map_generate_time, image_resources, vision_data {vision_dirty[], vision_obs[], funitures[]}}`: the 3D view's obstacles and furniture (the spelling "funitures" is Narwal's). Field detail belongs to [MAP-FORMAT.md](MAP-FORMAT.md) |
 | `POST us-app.narwaltech.com/base-api-security-server/v1/textContentDetection {"text": …}` | typing a room name of one's own | the text check of §6; presets cause no call |
 
-None of them wrote anything, and none had a broker message beside it.
+One call that writes was seen beside the map edits: `POST
+us-app.narwaltech.com/sweeper-map-scheme-app-server/v1/map/updateMap` with `{product_id, device_id,
+type: 1}`, answer `"result": null`, 12 times on 2026-11-16, each within two seconds after a
+`map/operation` that placed furniture or set a room's floor material; it carries no map data. The
+reads above accompany the app's own map reads over the broker (`config/get` and `map/get_map` on
+the main screen, `map/operation` and `map/get_editable_map` in the editor); the switch to "3D
+space" came with a `config/get` in the same second (15:44:22).
 
 ---
 
@@ -655,7 +684,9 @@ None of them wrote anything, and none had a broker message beside it.
 What stays out of reach of a local client, and of this method: the robot's own connections
 to Narwal were not read and are outside this document (the host names are in §1). So it is
 not seen how the robot receives what the app sets over the web, namely the device location
-(§3), "Device Log Upload" (§4) and schedules (§9); the device shadow is the likely road, and
+(§3), "Device Log Upload" (§4) and schedules (§9). The device shadow is the likely road for the
+last two; the location did not travel as a `desired` entry of the shadow (its `desired.region`
+was still the old one minutes after the change, while `reported.region` was new). And
 nothing appeared on the broker topics the listener subscribes to (its topic list may not be
 complete). Likewise not seen: what the robot uploads (logs, the reports behind the task
 records and statistics of §10, the pictures of §11), what tells it to start streaming video,

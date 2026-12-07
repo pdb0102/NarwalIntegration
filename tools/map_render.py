@@ -215,13 +215,18 @@ def unhex(data: bytes) -> bytes:
         return data
 
 
+def strip_envelope(data: bytes) -> bytes:
+    """Cut off a leading envelope (0x01, length, header); a cloud one names account and robot."""
+    if data[:1] != b"\x01":
+        return data
+    size, pos = varint(data, 1)
+    return data[pos + size :]
+
+
 def load_map(data: bytes, source: str) -> Fields:
     """Return the fields of the map message itself from an answer in any accepted form."""
     try:
-        if data[:1] == b"\x01":  # cloud envelope: 0x01, length, header
-            size, pos = varint(data, 1)
-            data = data[pos + size :]
-        msg = fields(data)
+        msg = fields(strip_envelope(data))
         if 17 not in msg and isinstance(msg.get(2, [0])[0], bytes):
             msg = fields(msg[2][0])  # outer {1: 1, 2: <map>}
     except (ValueError, IndexError, struct.error):
@@ -322,6 +327,7 @@ def render(msg: Fields, scale: int, with_path: bool = True) -> tuple[list[bytear
             for dx in range(scale):
                 dotted = room and flags & 4 and (dx + dy) % 2 == 0 and dx % 2 == 0
                 put(col * scale + dx, row * scale + dy, CARPET if dotted else colour)
+
     def line(start: tuple[float, float], end: tuple[float, float], colour: Colour) -> None:
         (ax, ay), (bx, by) = to_px(*start), to_px(*end)
         steps = max(abs(bx - ax), abs(by - ay), 1)
@@ -382,7 +388,8 @@ def main() -> None:
         data = unhex(paths.pop(0).read_bytes())
     msg = load_map(data, source)
     if args.save:
-        args.save.write_text(data.hex() + "\n")
+        # Without the envelope: a cloud answer's envelope carries the account and device ids.
+        args.save.write_text(strip_envelope(data).hex() + "\n")
         print(f"saved the answer to {args.save}")
     png_path = paths[0] if paths else None
     if args.info:

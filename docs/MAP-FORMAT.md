@@ -2,7 +2,8 @@
 
 > **Scope: one unit.** Everything here was observed on ONE robot: a Narwal Freo Z Ultra
 > (hardware CX7, product key `hEA7OEshlx`, firmware v01.13.11.02), ONE account in the US
-> region, the iOS app 2.10.90, between 2026-11-13 and 2026-11-17. Three vantage points were
+> region, the iOS app (2.10.90 on 2026-11-16, 2.11.90 on 2026-11-17), between 2026-11-13 and
+> 2026-11-17. Three vantage points were
 > recorded at once: a read-only listener on Narwal's cloud MQTT broker (the app's commands and
 > the robot's answers), the robot's local WebSocket on port 9002, and the phone's web traffic
 > through an intercepting proxy. **Nothing was tested on any other model or firmware.** This is
@@ -48,19 +49,20 @@ fields are filled.
 | Topic | Request body | Answer | Size here |
 |---|---|---|---|
 | `map/get_map` | `08001000` = `{1: 0, 2: 0}` (as the app sends it) | `{1: 1, 2: <map>, 3: 1}` | 14 to 64 KB; by day below |
-| `map/get_editable_map` | `080110001800` = `{1: 1, 2: 0, 3: 0}` | `{1: 1, 2: <map>, 3: <edit version>, 4: {1: 50}}` | 12.5 to 14.5 KB (86 answers) |
-| `map/get_all_reduced_maps` | empty | `{1: 1, 2: <map>}`; one map is saved on this unit | 36 to 43 KB (147 answers) |
-| `map/check_map_update_info` | empty | `{2: <map>}` (see [section 8](#8-the-map-update-viewer-mapcheck_map_update_info)) | 15.9 KB (seen once) |
+| `map/get_editable_map` | `080110001800` = `{1: 1, 2: 0, 3: 0}` | `{1: 1, 2: <map>, 3: <edit version>, 4: {1: 50}}` | 12.5 to 14.5 KB (90 answers). Two of the 90 requests were `080110001801` (field 3 = 1); their answers also carry a field 2.38 with one outline per room |
+| `map/get_all_reduced_maps` | empty | `{1: 1, 2: <map>}`; one map is saved on this unit | 36 to 43 KB (149 answers) |
+| `map/check_map_update_info` | empty | `{2: <map>}` (see [section 8](#8-the-map-update-viewer-mapcheck_map_update_info)) | 15.7 and 15.9 KB (seen twice) |
 | `map/operation` | see [section 6](#6-editing-mapoperation) | `{1: 1, 2: <map>, 3: <new edit version>}` | 12.5 to 13.9 KB (68 answers) |
 
 PROTOCOL.md §5 gives ~80 KB for `map/get_map` and ~169 KB for `map/get_all_reduced_maps`.
-On this unit both were smaller; the map covers one floor, about 70 m² of mapped room cells,
+On this unit both were smaller; the map covers one floor, about 85 m² of room cells (23,600 cells
+of 60 mm),
 and it is the only saved map. **`map/get_map` grows during a long job:**
 
 | Capture | `map/get_map` answers | Smallest | Largest |
 |---|---|---|---|
 | 2026-11-13, a whole-house job of several hours | 33 | 13,981 bytes (09:27:40) | 63,917 bytes (14:24:00) |
-| 2026-11-13, afternoon, short jobs | 68 | 15,632 | 20,542 |
+| 2026-11-13, afternoon, short jobs | 71 | 15,632 | 63,917 (14:31:30, the long job's last map; 20,542 after it) |
 | 2026-11-16, one short job, then map editing | 11 | 15,682 | 16,500 |
 | 2026-11-17, short jobs | 22 | 15,864 | 17,597 |
 
@@ -69,7 +71,8 @@ against 4,482 at the start, the carpets (2.26) 10,465, and a field 2.31 that was
 holds 6,109. The field table below was read from the maps of 2026-11-16 and 2026-11-17.
 
 `map/get_editable_map` also answers over the local socket with no account (2026-11-16, P).
-`map/get_map` was read over the broker only.
+No recording here holds a `map/get_map` answer from the local socket; the one local fetch made
+(section 2.1) was not kept.
 
 ### Fields of the map (all inside field 2 of the answer)
 
@@ -82,7 +85,7 @@ and noted as such.
 | Field | Holds (this unit's value) | Mark | Narwal's name (L, by content) | PROTOCOL.md §8 |
 |---|---|---|---|---|
 | 2.1 | Map id (1) | L | `map_id` | agrees |
-| 2.2 | Map version (120; 121 from 2026-11-17 15:02) | L | `map_version` | not listed |
+| 2.2 | Map version (116 on the morning of 2026-11-13; 117, 118, 119 and 120 in the half hour from 16:08 that day, when faults ended four jobs and the robot was restarted; 121 from 2026-11-17 15:02, after a `common/reboot`) | L | `map_version` | not listed |
 | 2.3 | Cell size in mm (60) | P | `resolution` | agrees ("Resolution") |
 | 2.4, 2.5 | Width, height in cells (155, 344) | P | `width`, `height` | agrees |
 | 2.6 | The grid's extent `{1: y min, 2: y max, 3: x min, 4: x max}` = (−224, 119, −90, 64) | P (119 − (−224) + 1 = 344; 64 − (−90) + 1 = 155) | `border {bottom, top, left, right}` | agrees on 6.1 and 6.3 as the origin; 6.2 and 6.4 are the far edges |
@@ -97,15 +100,15 @@ and noted as such.
 | 2.18 | 3 in the full and editable map, 4 in the reduced map | L | `map_data_format` (3 in the report) | not listed |
 | 2.20 | 63. Not read | L for the name only | `map_valid_bit` | not listed |
 | 2.21 | `{1: −9, 2: −52, 3: 115, 4: 286}`: centre and size of the occupied part of the grid | L | `map_center_align_data {x, y, width, height}` | not listed |
-| 2.22 | A counter. It grew by about 0.7 per second through 2026-11-16 (336,029 at 20:09:26, 341,136 at 22:01:12) and started again from a few hundred on 2026-11-17, twice. Not read | | | |
+| 2.22 | A counter, not read. It grew by about 0.76 per second on the evening of 2026-11-16 (336,029 at 20:09:26, 341,136 at 22:01:12), started again with each new map version and at some job starts, and did not run evenly (165,577 and 331,237 in two answers 29 s apart on 2026-11-16) | | | |
 | 2.23 | 1. Not read | | | |
-| 2.24 | The same bytes as 2.8 (the dock again). Not read | | | |
+| 2.24 | The robot's pose at the moment of the answer, `{1: {1: x, 2: y}, 2: heading in rad}`, in cells. It equals 2.8 (the dock) while the robot is docked and differed from it in 66 of the 137 answers; the second sample file has (−6.62, 0), heading 3.138 | L: by value against the live position | | |
 | 2.26 | **Carpet areas**, one entry each (8 here) | P | `carpets` | differs: "room boundary polygons, one per room" |
 | 2.27 | Sometimes present, one entry: four corners (10, −66) (8, −133) (45, −134) (47, −68), `2: 1`, and one point (48, −98). Present in 14 of the 30 `get_map` answers of the evening of 2026-11-16 and of 2026-11-17: all 8 of 2026-11-16 (robot docked throughout), and on 2026-11-17 at 14:38:03, 15:03:11, 15:14:24, 15:42:33, 16:04:06 and 16:11:44, each with the robot on the dock. Absent in the 16 answers taken during a job or a drive or within seconds of its end. Not read | | | |
 | 2.29 | Reduced map only: one outline per room, cell by cell, `{1: [{1: room id, 2: {1: [{1: x, 2: y}]}}]}` (29 KB). It takes the place of the grid; 2.17 is absent | L | | not listed |
 | 2.30 | 1. Not read | | | |
 | 2.32 | Furniture placed in the map editor `{1: [piece, …]}` | P | `vision_data.funitures` (Narwal's spelling) | agrees that it is editor-placed; differs on the types |
-| 2.33 | **Edit version**: the robot raises it by one with each accepted `map/operation` (2773 to 2842 over the capture) | P | none found in the report | differs: "Map area" |
+| 2.33 | **Edit version**: the robot raises it by one with each accepted `map/operation` (2773 to 2842 through the edits of 2026-11-16 and 2026-11-17). It also moved without an edit: 2684 on 2026-11-13 until the long job ended, 2772 after it | P | none found in the report | differs: "Map area" |
 | 2.34 | When the map was made, seconds since epoch (constant) | L | `map_generate_time` | agrees |
 | 2.35 | 1. Not read | | | |
 | 2.36 | A time in ms since epoch, new in every answer | L | | |
@@ -165,7 +168,10 @@ protobuf with one field: `1:` a packed list of varints, **one value per cell**. 
 value(x, y) = values[(y − y_min) × width + (x − x_min)]      y_min = 2.6.1, x_min = 2.6.3
 ```
 
-**Value.** `room id × 256 + flags`. Room id 0 means no room. P for the layout: drawn this way
+**Value.** `room id × 256 + flags` in an idle map: take the room id as `(value >> 8) & 0xFF` and
+the flags as `value & 0xFF`, because during and right after a job a third byte (bits 16 to 23)
+is set on the cells of the rooms being cleaned (1 in short jobs, 1 to 6 and 18 to 24 in a long
+one; 55 of the 137 answers; not read), and 12 cells carry bit 28. Room id 0 means no room. P for the layout: drawn this way
 with y upward the picture is the house, recognised by its owner wall for wall.
 
 ```python
@@ -197,7 +203,8 @@ def grid(field_2_17: bytes) -> list[int]:
 | 3 | 8 | only together with bit 4 (values 25, 29) and on 139 wall cells (40) | not read | |
 | 4 | 16 | on 8,659 room cells | floor the robot does not drive on: under furniture and fittings | L, below |
 | 5 | 32 | 1,119 cells with room id 0 (values 32 and 40) | wall | L (the walls of the picture) |
-| 28 | 0x10000000 | 12 cells in one short row at the dining-end wall, (−23…−13, −193) and (−23, −192) | not read | |
+| 6 | 64 | only in maps read during or right after a job (49 of the 137 answers; 224 cells of room 5 in the second sample) | not read | |
+| 28 | 0x10000000 | 12 cells in one short row at the dining-end wall, (−23…−13, −193) and (−23, −192), in every `map/get_map` answer and in no editable map | not read | |
 
 - **Bit 2 is carpet, P.** The owner named the carpeted rooms; every cell inside or on one of
   the eight outlines of field 2.26 has bit 2, and no cell outside them has it: 5,233 cells
@@ -245,7 +252,8 @@ the number of track points; for the second sample: 155 × 344 cells of 60 mm, ed
 point per corner of the route, in cells. In the second sample all 152 points lie on room
 cells: 92 in room 4 (Hallway) and 60 in room 5 (Toilet), the two rooms of that job. In the
 answer of 16:11:39, the end of a job on a drawn rectangle (7, 3) to (19, −13), 43 of 54 points
-lie in the rectangle and the other 11 on the way from the dock. The field holds most right
+lie in the rectangle once rounded to cells, and the other 11 on the way from the dock and back to
+it. The field holds most right
 after a job: 1 point at 16:11:44, five seconds later.
 
 **Asking your own robot.** The tool can make the request itself:
@@ -275,7 +283,7 @@ python3 tools/map_render.py --fetch <robot address> --device-id <your device id>
 
 **Drawing a saved answer instead.** Give the tool a file with the answer to one `map/get_map`
 request, whole, as it came off the wire, as hex text or as raw bytes. It removes a leading
-envelope by itself (byte `0x01`, a length byte, that many bytes, then the body): that covers
+envelope by itself (byte `0x01`, a length as a varint, that many bytes, then the body): that covers
 the local answer frame, `01 02 2a 00` followed by the body ([PROTOCOL.md](PROTOCOL.md) §2),
 and the cloud form. It does not remove WebSocket framing from a file. On this unit the answer
 is about 16 KB when idle and up to 64 KB during a long job (section 1). Two other ways to
@@ -305,8 +313,8 @@ value − origin, with no scale factor.
 - 2.3 = 60 is the resolution. Agreed.
 - 2.6.1 and 2.6.3 are the origin offsets, and `pixel = value − origin`. This is what the
   integration's code does (`overlay_to_grid` in `narwal_client/models.py` returns
-  `value − origin`) and what [MAP-CARD.md](MAP-CARD.md) states ("map grid coordinates, the same
-  units the robot reports").
+  `value − origin`) and what [MAP-CARD.md](MAP-CARD.md) states ("map grid coordinates (x to the
+  right, y up), the same units the robot reports").
 
 ### Where this differs
 
@@ -328,7 +336,7 @@ left standing for them.
 | What | Result | Mark |
 |---|---|---|
 | Narwal's own report for a job on this map | `"resolution": 60`, `"width": 155`, `"height": 344`, `"border": {"bottom": -224, "top": 119, "left": -90, "right": 64}`, with zone corners, doors, carpets and furniture as the same numbers the protobuf carries | L for the unit of `resolution` (mm per cell); it is the only reading that fits the rows below |
-| Live positions against the grid, first run (2026-11-13), 12,282 non-zero `map/display_map` positions | read as cells: 12,282 of 12,282 lie on a room cell. Scaled by 10/6: 6,148 of 12,282. Method: each position rounded to the nearest cell and looked up in the grid of 2026-11-17 14:38:03; a hit is a cell with a room id. Against the grid of 2026-11-16 20:09:26 the scaled count is 6,185 (the unscaled one stays 12,282); rounding down instead gives 6,132 and 6,155. About half, whichever way | P |
+| Live positions against the grid, first run (2026-11-13, the morning recording), 12,282 non-zero `map/display_map` positions | read as cells: 12,282 of 12,282 lie on a room cell. (In the afternoon recording 43 messages in the 20 s after a restart of the robot carried one fixed position outside the grid altogether.) Scaled by 10/6: 6,148 of 12,282. Method: each position rounded to the nearest cell and looked up in the grid of 2026-11-17 14:38:03; a hit is a cell with a room id. Against the grid of 2026-11-16 20:09:26 the scaled count is 6,185 (the unscaled one stays 12,282); rounding down instead gives 6,132 and 6,155. About half, whichever way | P |
 | The same for 2026-11-17, 1,828 positions | read as cells: 1,828 of 1,828. Scaled by 10/6: 1,556 (same method, same grid) | P |
 | The app's ruler | a no-go zone the app displayed as "2.5 m × 3.4 m" has corners 42 × 57 cells apart: 2.52 m × 3.42 m at 60 mm | P |
 | The app's default sizes | a new no-go zone is 25 × 25 cells (the app: 1.5 m × 1.5 m); a bar chair is 8.333 cells (0.5 m); the dock is at x = −8.333 (0.5 m) | L |
@@ -378,9 +386,9 @@ The seven records on 2026-11-17, whole:
 | 10 | Sent as 0 by the "Room character" tool only; never seen in the map | not read | | |
 
 **Room types and names.** The app's list in "Room naming", in the app's order, is the type
-list 0 to 15. The owner walked one room through the whole list, one save each
-(2026-11-16 20:59:24 to 21:02:45), and the robot received 15, 0, then 1, 2, 3 … 14 in that
-order. P for all sixteen.
+list 0 to 15. The owner walked one room through the whole list (2026-11-16 20:59:24 to 21:02:45,
+18 saves: types 4 and 5 were saved twice), and the robot received 15, 0, then 1, 2, 3 … 14 in
+that order. P for all sixteen.
 
 | 0 Custom | 1 Master bedroom | 2 Secondary bedroom | 3 Living Room |
 |---|---|---|---|
@@ -410,7 +418,7 @@ what this unit shows:**
 
 **Room ids are per map and not stable.** A split adds an id. A merge removes one and the
 robot then renumbers every room so that the ids run 1 to n without a gap
-([Split/merge](#splitmerge-operation-fields-1-and-2)). On this unit five of six rooms changed
+([Split/merge](#splitmerge-operation-fields-1-and-2)). On this unit all six rooms that were left changed
 their id in one merge. Read the ids from a fresh map before using one.
 
 **Records are not in id order.** After a split the list read 2, 3, 4, 5, 6, 1, 7.
@@ -452,7 +460,8 @@ carpet_modify_polygon}]`; `source` was 0 and `carpet_modify_polygon` empty for a
   screen draws exactly these outlines. P
 - Eight outlines on a map of seven rooms; they do not follow the rooms. PROTOCOL.md §8 reads
   2.26 as "room boundary polygons, one per room": on this unit that is not what the field
-  holds. Per-room outlines are in the reduced map's field 2.29 and in the layout edit.
+  holds. Per-room outlines are in the reduced map's field 2.29, in the layout edit, and in a
+  field 2.38 of the editable map when it is asked for with field 3 = 1.
 - **Per-carpet mode (field 4)**, the same numbers as the global setting in
   [SETTINGS.md](SETTINGS.md):
 
@@ -463,15 +472,17 @@ carpet_modify_polygon}]`; `source` was 0 and `carpet_modify_polygon` empty for a
 | 3 | "Vacuum & Mop" | P: a single save |
 | 4 | "Avoid" | P: a single save |
 
-- **Carpet ids are not stable either** (seen once, cause not known). The eight outlines,
-  compared point for point, are the same in all 30 `map/get_map` answers of the evening of
-  2026-11-16 and of 2026-11-17. Their ids were the
-  same in the eight answers of 2026-11-16 and at 2026-11-17 14:38:03. In the next reads
-  (`map/check_map_update_info` at 15:02:15, `map/get_map` at 15:03:11; map version now 121,
-  no job in between) every outline carried another id: 1→5, 2→6, 3→7, 4→8, 5→4, 6→3, 7→2,
-  8→1. They stayed so in the remaining 20 answers; at 16:11:39, the end of a job, only the
-  order of the entries changed. Identify a carpet by its outline, not by an id kept from
-  earlier.
+- **Carpet ids are not stable either.** They changed with every new map version (2.2), five
+  times in the recordings: 2026-11-13 at 16:08:55, 16:14:11, by 16:20 and at 16:33:39 (versions
+  117 to 120, after faults had ended jobs and the robot was restarted), and on 2026-11-17 by
+  15:02:15 (version 121, after a `common/reboot` at 14:49:34). Each time counter 2.22 started
+  again. The eight outlines themselves, compared point for point, are the same in all 30
+  `map/get_map` answers of the evening of 2026-11-16 and of 2026-11-17; at 2026-11-17 15:02 every
+  outline carried another id (1→5, 2→6, 3→7, 4→8, 5→4, 6→3, 7→2, 8→1), and at 16:11:39, the end
+  of a job, the order of the entries changed. During the long job of 2026-11-13 the list itself
+  changed as well (six to eight entries, other ids). Identify a carpet by its outline, not by an
+  id or a position kept from earlier. L: a restart of the robot writes a new map version and
+  renumbers the carpets.
 
 ### Doors and dividers (2.11)
 
@@ -571,8 +582,9 @@ answer field 4 = error code (1 = versions do not match, 9 = bad no-go region): *
 seen here**.
 
 **The edit version.** The app sends the number it last read; the robot answers with that
-number plus one, and the map's field 2.33 then holds it. The counter went from 2773 to 2841
-on 2026-11-16, one step per accepted message, whatever the number of operations inside.
+number plus one, and the map's field 2.33 then holds it. The counter went from 2772 to 2841
+on 2026-11-16, one step per accepted message, whatever the number of operations inside. (On
+2026-11-13 it had gone from 2684 to 2772 at the end of a whole-house job with no edit recorded.)
 
 **What the app sends alongside** (P, every edit):
 
@@ -583,6 +595,8 @@ on 2026-11-16, one step per accepted message, whatever the number of operations 
 - Several changes saved together travel as one message with one operation per change.
 - After a "Room character" save only: one `config/set` (below).
 - After typing a custom room name only: one web call (below).
+- After a furniture edit or a change of a room's floor material: one web call that carries no
+  map data, `map/updateMap` (12 times on 2026-11-16; see [CLOUD-API.md](CLOUD-API.md)).
 
 ### Split/merge: operation fields 1 and 2
 
@@ -621,8 +635,9 @@ other reverses the line and the outcome.
 | 21:24:07, room 7 | (−4, −134) → (−4, −59), upward | the −x side, 5,045 | 8: the +x side, 5,873 |
 | 21:26:14, room 6 | (−4, −59) → (−4, −134), downward | the +x side, 5,873 | 7: the −x side, 8,542 |
 
-Checked on each answer's grid: every cell that kept the old id lies left of the line or on
-it, every cell of the new id lies right of it. The fourth and fifth splits rule out "the part
+Checked on each answer's grid: every cell strictly left of the line kept the old id and every
+cell strictly right of it got the new one; the cells on the line itself went to the old id in
+three of the six splits and to the new id in the other three. The fourth and fifth splits rule out "the part
 nearer the dock" and "the larger part".
 
 **Merge.** `4.2 = {1: the room tapped first, 2: the room tapped second, 3: the id the merged
@@ -666,7 +681,7 @@ room is to have}`, followed by one `4.3` with the merged room's record. P
 - The app sends fields 6 and 8 back as it last read them; the robot works both out again from
   the type (section 4). At 21:26:32 the app sent `{1: 6, 2: 3, 3: "", 4: 2, 6: 1, 8: 1}` and
   the map then held `{1: 6, 2: 3, 4: 2}`.
-- **Sent alongside, for a typed name only:** before the edit reached the robot the app posted
+- **Sent alongside, for a typed name only:** in the same second as the edit the app posted
   the text to a content check on Narwal's web service
   (`POST /base-api-security-server/v1/textContentDetection`, body `{"text": "…"}`, answer
   `"result": true`); see [CLOUD-API.md](CLOUD-API.md). Presets cause no such call. Seen once.
@@ -685,8 +700,9 @@ room is to have}`, followed by one `4.3` with the merged room's record. P
 
 - **Add** = "set" with a new id. **Move** = the same "set" with the existing id and the new
   centre; type and size repeated.
-- **Delete** = `1: 2` with the piece's id, type and size. The centre in it read (53.0, 260.6),
-  the old centre plus (90, 402.2): a value in the app's own screen frame, evidently ignored.
+- **Delete** = `1: 2` with the piece's id, type and size. The centre in it read (53.0, 260.6)
+  = (x − x min, y max − y) of the old centre: the picture's column and its row counted from the
+  top, a value in the app's own screen frame, evidently ignored.
   Field 5 is absent.
 - **Furniture ids are not reused** (seen once): after piece 4 was deleted the next two were 5
   and 6.
@@ -763,12 +779,12 @@ the zone as in the map's 2.9. P
 
 - The app sends each handling of a zone as its own "set" with the same id; the last one
   stands.
-- **Delete** = the add with `1: 2` in place of `1: 1`, the corners, type and id repeated. One
-  byte differs.
+- **Delete** = the add with `1: 2` in place of `1: 1`, the corners, type and id repeated. Besides
+  the edit version, one byte differs.
 - **Zone ids are reused** (seen once): a throwaway zone got id 3; after its deletion the next
   new zone got id 3 as well. The app takes the highest existing id plus one. Furniture
   behaved differently the same evening (above).
-- A new zone starts at 25 × 25 cells.
+- A new zone started at 25 × 25 cells in two of three cases; the first save of the third was 33 × 34.
 - A zone may be turned; the robot stores the four corners cut to whole cells.
 
 **An edit made while a job runs is stored, and the running job keeps its map** (seen once,
@@ -799,7 +815,7 @@ to "No character", Living Room the other way.
 In the answer's map the bedroom's record had lost field 7 and the living room's had gained
 `7: 1`. P. This tool sends field 10 = 0, which no other tool sends; not read.
 
-**Sent alongside:** one second after the answer the app sent
+**Sent alongside:** within a second of the answer the app sent
 
 ```
 config/set  ea01160a001204080110022204080110042a00320408011001
@@ -832,7 +848,7 @@ room 1: 16 corners (−66, −197) (−66, −53) (−3, −53) (−3, −21) (4
 
 (2026-11-16 20:15:26; one edit, with the owner watching.) Over port 9002, with no account:
 the app's own layout message of 20:10:08 with three bytes changed. The edit version went from
-2773 to 2775, as read from the robot a second before (byte 5: `d5` → `d7`), and room 1's two
+2773 to 2775, as read from the robot 75 s before (byte 5: `d5` → `d7`), and room 1's two
 dining-end corners went from y = −197 back to −195 (bytes 32 and 302: `bb` → `bd`).
 
 - Answer: `{1: 1, 2: <the whole map>, 3: 2776}`.
@@ -843,10 +859,10 @@ dining-end corners went from y = −197 back to −195 (bytes 32 and 302: `bb` �
 - So, on this unit: **`map/operation` works over the local socket with no account**; a room
   can be made smaller this way, although the app only offers larger; and a message is
   accepted when its edit version equals the robot's current one. P
-- Against the afternoon's map, apart from flag bits, 13 cells still differed, none near that
-  strip: 12 that carried the high bit of section 2, and one cell by a door that was wall and
-  became room. Probably from the app's own first layout edit, which rewrites every room; not
-  looked into.
+- Against the afternoon's map, apart from flag bits, one cell differed: (−38, 24), by a door,
+  wall before and room after. Probably from the app's own first layout edit, which rewrites every
+  room; not looked into. (The 12 cells with bit 28 exist only in `map/get_map`, so they show in
+  any comparison with an editable map.)
 - This is the only map edit ever sent by us. No other operation kind was sent locally.
 
 ---
@@ -865,21 +881,22 @@ Only what concerns coordinates; the rest is in [PROTOCOL.md](PROTOCOL.md) §7.
 | 1.2 | Heading, radians | L |
 | 2 `{1: packed float32 x, 2: packed float32 y}` | The recent trail, cells | L |
 | 5.1 | The dock, the same value as the map's 2.8: (−8.33, 0) | L |
-| 7 | `{1: 732, 2: 738, 3: zlib, 7: zlib}` while docked; both streams were empty (`7801030000000001`). During a job also 7.5, 7.6, 7.8, 7.9 (detected objects and soiled spots, positions in cells) | L |
+| 7 | `{1: 732, 2: 738, 3: zlib, 7: zlib}` while docked; both streams were empty (`7801030000000001`). 7.1 and 7.2 are two running numbers (7.2 is always 7.1 + 6, in all 19,356 messages; they step by one and start low again with a new job), not a width and a height; 7.3 unpacks to at most 5.6 KB, never to 7.1 × 7.2 bytes. During a job also 7.5, 7.6, 7.8, 7.9 (detected objects and soiled spots, positions in cells); 7.10 in the cruise | L |
 | 10 | Time, ms | P |
 
 PROTOCOL.md labels 1.1 "decimetres"; see section 3 for why that does not hold here.
 
 **`status/point_navi_plan_traj`.** `{1: [{1: x, 2: y}, …]}`, float32, in cells: the points of
 the route the robot is about to drive, shrinking as it advances. L. PROTOCOL.md §9 lists the
-topic under "Silent on CX7" (requested and never answered). As a broadcast, with the app open
-and sending its keep-alive, it was seen 409 times on 2026-11-17:
+topic under "Silent on CX7" (requested and never answered). As a broadcast it was seen 7,146
+times: 6,695 on 2026-11-13 (2,439 of them with no keep-alive in force, so it does not need one),
+42 on 2026-11-16 and 409 on 2026-11-17:
 
 | When | Messages | What the robot was doing |
 |---|---|---|
 | 15:10:35 to 15:13:59 | 117 | a room job (short bursts) |
 | 15:41:23 to 15:41:45 | 25 | a return to the dock |
-| 15:59:22 to 16:03:53 | 222 | a cruise job, once a second, 120 to 180 points each |
+| 15:59:22 to 16:03:53 | 222 | a cruise job, about once a second, up to 228 points each |
 | 16:10:14 to 16:11:26 | 45 | a drawn-zone job |
 
 An empty list (`0a00`) is sent between routes. The first route of the day began
@@ -890,7 +907,8 @@ dock.
 
 ## 8. The map-update viewer: `map/check_map_update_info`
 
-(CX7, `hEA7OEshlx`, v01.13.11.02; seen once, 2026-11-17 15:02:15)
+(CX7, `hEA7OEshlx`, v01.13.11.02; seen twice: 2026-11-13 16:20:10, where the app action was not
+noted, and 2026-11-17 15:02:15, described here)
 
 In the app: "Settings" › "Experimental Functions" › "Furniture/Floor Material Updates". The
 page says such functions "are rolled out to users in batches and may vary between users". On
@@ -904,11 +922,12 @@ this account it showed the map and a greyed-out button "No updates".
 - No web call.
 - The app's strings also contain the topic names `map/save_map_update_info`,
   `map/start_update_map` and `map/set_update_regions`; none appeared in the traffic.
-- Switching the app's map view to "3D space" and changing its look sent nothing over the
-  broker (2026-11-17); it fetches its objects over the web, see [CLOUD-API.md](CLOUD-API.md).
+- Switching the app's map view to "3D space" and changing its look sent no command over the
+  broker (2026-11-17; one `config/get`, a read, went out in the second of the switch); it fetches its objects over the web, see [CLOUD-API.md](CLOUD-API.md).
 
-Also seen once and not read: `map/enable_temp_map` with `{1: 1, 2: {1: 1, 2: <the map's
-2.34>}}`, answered `{1: 2}`, at the moment the owner opened a cleaning report (16:13:37).
+Also seen, seven times, and not read: `map/enable_temp_map` with `{1: 1, 2: {1: 1, 2: <the map's
+2.34>}}`, answered `{1: 2}`: on 2026-11-17 at the moment the owner opened a cleaning report (16:13:37), and
+six times on 2026-11-13.
 
 ---
 
@@ -939,7 +958,7 @@ head   080112ec8001 0801 1078 183c 209b01 28d802 32…      {1: 1, 2: {1: 1, 2: 
 2.18   3      2.20  63      2.33  2841      2.34  1774999637
 2.21   08f7ffffffffffffffff0110ccffffffffffffffff011873209e02                     {1: −9, 2: −52, 3: 115, 4: 286}
 2.26   0805 120d080410a3ffffffffffffffff01 120d080410a4ffffffffffffffff01 … 1a0d080710a7ffffffffffffffff01 2002
-       349 bytes: {1: 5, 2: [(4, −93), (4, −92), … 22 points], 3: (7, −89), 4: 2}        (the floor vent's square)
+       349 bytes: {1: 5, 2: [(4, −93), (4, −92), … 22 points], 3: (7, −89), 4: 2}        (one of the eight carpet outlines)
 2.27   0a0d080a10beffffffffffffffff010a0d080810fbfeffffffffffffff010a0d082d10fafeffffffffffffff010a0d082f10bcffffffffffffffff0110011a0c0a0a0d00004042150000c4c2
 2.32   0a210801100e1a160a0a0d0000ac41150000264215000030411d0000984125000034430a210802100e1a160a0a0d00004841150000c3c215000050411d000004422500003443
        0a21080310021a160a0a0d000030c11500008a4215000018421d00000042250000b4420a1c0805104c1a160a0a0d4c5cae41151e8d9c42150000a0411d0000a041
@@ -1019,7 +1038,7 @@ Every body starts `0801 1078 18<edit version> 22<length> <operation>` and ends `
 ```
 20:59:24  0801107818f515220c1a0a0a080801100f1a00200228003000                               type 15 "Others"
 20:59:40  0801107818f615221a1a180a16080110001a0e5361726168e280997320726f6f6d200228003000   type 0, a typed name
-21:02:01  0801107818f715220c1a0a0a08080110011a00200228003000                               type 1; the next thirteen saves carry 2 to 14
+21:02:01  0801107818f715220c1a0a0a08080110011a00200228003000                               type 1; the next fifteen saves carry 2 to 14 (4 and 5 twice)
 21:11:57  08011078188d16220e1a0c0a0a080710041a002002400228003000                           room 7 → Kitchen; the app sends 8: 2 back
 21:26:32  0801107818981622101a0e0a0c080610031a0020023001400128003000                       room 6 → Living Room; the app sends 6: 1, 8: 1 back
 ```

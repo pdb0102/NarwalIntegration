@@ -17,10 +17,14 @@ Corrections and new captures are welcome. See [Contributing captures](#contribut
 Passages tagged **(CX7, `hEA7OEshlx`, v01.13.11.02; one unit)** come from one Freo Z Ultra, one
 account in the US region and the iOS app, recorded 2026-11-13 to 2026-11-17 on the cloud MQTT
 broker, on port 9002 and from the app's web traffic (@pdb0102). They are that unit's behaviour, not
-a rule for other models. Besides the app, a second client of the same account was on the broker
-throughout; the broker's envelope does not name the sender, so a read attributed to "the app" may
-in places be that client's, while every command and settings change was timed against a named
-action in the app. Their raw bytes are in [CAPTURES-CX7-2026-11.md](CAPTURES-CX7-2026-11.md). The
+a rule for other models. On 2026-11-16 and 2026-11-17 a second client of the same account was on
+the broker besides the app (it sends its own keep-alive every 50 s, and sent nothing else while it
+was the only client); on 2026-11-13 a client with
+the same rhythm sent three keep-alives, from 09:26:00 to 09:27:40. The broker's envelope does not
+name the sender, so a read attributed to "the app" may in places be that client's, while commands
+and settings changes were timed against actions in the app that the owner noted (where one was
+not, the text says so). Their raw
+bytes are in [CAPTURES-CX7-2026-11.md](CAPTURES-CX7-2026-11.md). The
 same captures
 fill three companion documents: [SETTINGS.md](SETTINGS.md) (`config/get`, `config/set`),
 [CLOUD-API.md](CLOUD-API.md) (the app's web calls) and [MAP-FORMAT.md](MAP-FORMAT.md) (the map
@@ -193,8 +197,13 @@ so treat a non-integer field 1 as a successful data response.
 
 On a CX7 (v01.13.11.02) the reads the app sends came back as
 `{1: 1, 2: <data>}`, and `clean/current_clean_task/get` and `clean/cur_plan/get` answered
-`08 02` (`{1: 2}`) whenever no cleaning job was in force: before a start, in the first second
-after one, after a recall, and at the start of a cruise.
+`08 02` (`{1: 2}`) whenever no cleaning job was loaded: when idle, during dock tasks, after a
+recall and through a cruise, **and for the first 1 to 5 s after a `clean/start_clean`**, in 19 of
+20 starts while field 3 still showed the self test. The first answer that carried the task came 6
+to 12 s after the start (20 starts). Of the 247 local polls on 2026-11-17, 223 answered `08 02`; the
+24 that carried the task all fell within a cleaning job or in the three seconds after its closing
+entry. A client that reads back a second or two after a start should not take `08 02` for a failed
+start.
 
 ---
 
@@ -231,15 +240,21 @@ separately from connection state.
 **Over cloud MQTT a CX7 does broadcast** (v01.13.11.02; a second robot, not the one described above;
 @pdb0102, 2026-11). A listening client on Narwal's broker, subscribed by topic name, received
 `status/robot_base_status` on every change and every `status/time_line_status` entry without
-sending anything. `status/working_status`, `map/display_map` and `status/point_navi_plan_traj`
+sending anything. `status/working_status`, `map/display_map` and `status/download_status`
 arrived only while some client was "watching": the app sends `common/active_robot_publish` every
 30 s while it is open, and the message carries 60,000 (read as a lifetime in ms; matched by value).
 The app's body is `0a0b08d00f10d00f18d00f400010e0d4031800`
 (`{1: {1: 2000, 2: 2000, 3: 2000, 8: 0}, 2: 60000, 3: 0}`); the second client of the same
 account sends `0a0908d00f10d00f18d00f10e0d403` every 50 s.
-On 2026-11-13 eleven gaps in those three streams matched the times the app was closed. A keep-alive
-alone was not enough: on 2026-11-17 the app was open and sending it from 14:38, and nothing arrived
-on `status/working_status` or `map/display_map` until a job started at 15:10:06. Whether the local
+On 2026-11-13 these three stopped 60 s after the app's last keep-alive and came back within a
+second of its next one (13 stops longer than a minute in the morning recording; no message of
+`working_status` or `display_map` came more than 61 s after a keep-alive that day).
+`status/point_navi_plan_traj` and the timeline did not depend on it: 2,439 of the 6,695 route
+messages of that day, and 33 of its 176 timeline messages, came with no keep-alive in force. For
+`working_status` and `display_map` a keep-alive alone was not enough: on
+2026-11-17 the app was open and sending it from 14:38 (and the second client since 10:39), and
+nothing arrived on `status/working_status` or `map/display_map` until a job started at 15:10:06;
+`working_status` then went on through the dock tasks that followed. Whether the local
 socket of this robot broadcasts was not tested (the local poller opened one connection
 per request and never listened); the project's "Silent on CX7" list (§9) covers it.
 
@@ -279,30 +294,36 @@ MQTT and accepted; none was sent by us.
 - `task/resume` (empty body): "Continue", and also the button "Issue resolved. Continue task." after
   a fault that did not end the job (clean-water tank empty, robot lifted).
 - `task/cancel` was never seen from the app.
-- When the next action is the hold-to-end, the app's "Pause" does not send `task/pause`; it sends
-  only `task/force_end`. To stop a job and bring the robot home the app sent `task/force_end`,
-  then `supply/recall`.
+- Press-and-hold on the pause button sent `task/force_end` alone; no `task/pause` went before it
+  (six of seven times; the seventh followed a pause and a resume). To bring the robot home the
+  owner then pressed Recall, a separate press that sends `supply/recall`.
 
 `task/force_end` came in five forms:
 
 | Body | App action | Answer | What the robot did |
 |---|---|---|---|
 | `12 02 01 02` = `{2: [1, 2]}` | "Pause", then press and hold to end, on a running cleaning job (2026-11-13, seven times) | `08 01` | Ended the job and **stayed where it stood** |
-| `0a 01 03` = `{1: [3]}` | "End mop drying" in the Dock panel (seen once) | `12 01 01` = `{2: [1]}` | Status `{1: 14, 12: 4}` → `{1: 14, 12: 6}` within 1 s |
+| `0a 01 03` = `{1: [3]}` | "End mop drying" in the Dock panel (seen once) | `12 01 01` = `{2: [1]}` | Status `{1: 14, 12: 4}` → `{1: 14, 12: 6}` within 1 s: the mop drying ended, and the dust-bin disinfection that had been running behind it came to the front |
 | `0a 02 01 02` = `{1: [1, 2]}` | "End dust bag drying and disinfection" (seen once) | `12 02 01 02` = `{2: [1, 2]}` | Status `{1: 19, 18: 4}` → standby `{1: 1, 3: 1}` within 1 s |
-| `0a 01 05` = `{1: [5]}` | The ✕ on "Dust cabinet disinfection" in the Dock panel (2026-11-17 20:23:40, seen once) | `12 01 01` = `{2: [1]}` | The disinfection ended: its entry left field 46 within 1 s; field 3, showing a mop drying in front, did not change ([captures §13](CAPTURES-CX7-2026-11.md)) |
+| `0a 01 05` = `{1: [5]}` | The ✕ on "Dust cabinet disinfection" (the app's name for drying and disinfecting the **robot's dust bin**) in the Dock panel (2026-11-17 20:23:40, seen once) | `12 01 01` = `{2: [1]}` | The disinfection ended: its entry left field 46 within 1 s; field 3, showing a mop drying in front, did not change ([captures §13](CAPTURES-CX7-2026-11.md)) |
 | empty | Taking over the drive pad in the video view while the robot was returning to the dock (seen once) | `08 01` | The return ended: `{1: 10, 10: 1}` → `{1: 1, 3: 2}` → `{1: 21, 19: 1}` |
 
-Field 1 therefore reads as a list of dock tasks to end: 3 = mop drying, 5 = dust-cabinet
-disinfection, and 1 and 2, always sent together, for the dust-bag drying; which of the two stops
-it is not shown (the integration's `_DOCK_TASK_FORCE_END_PAYLOADS` has `{1: 1}` for the dock bag
-and `{1: 5}` for the dust bin, from a Flow 2). An earlier reading here, "1 and 2 = dust-bag drying
-and dust-cabinet disinfection", was wrong: the disinfection is 5.
+Field 1 therefore reads as a list of dock tasks to end: **1 = the dock's dust-bag drying, 3 = mop
+drying, 5 = drying and disinfecting the robot's dust bin** (the app's "Dust cabinet disinfection").
+This agrees with the integration's `_DOCK_TASK_FORCE_END_PAYLOADS` (`{1: 1}` for the dock bag,
+`{1: 5}` for the dust bin, from a Flow 2). The app sends 1 and 2 together for the dust bag. With a
+dust-bag drying running the answer was `{2: [1, 2]}` (the one time the app sent it, and both times
+we did), that is item 1 ended and item 2 had nothing to end, and
+`{1: [1]}` alone, sent by us over port 9002 on 2026-11-18, ended it too. What 2 stands for is not
+known. The unpacked forms the integration sends, `08 01` and `08 05`, were accepted as well
+(2026-11-18). An earlier reading here, "1 and 2 = dust-bag drying and dust-cabinet disinfection",
+was wrong: the disinfection is 5.
 
 The answer's field 2 reads as one result per listed item, 1 = ended, 2 = nothing to end. On
-2026-11-17 at 20:21:13 we sent `{1: [1, 2]}` over port 9002 while only the dust-cabinet
-disinfection was running: the answer was `12 02 02 02` = `{2: [2, 2]}` and nothing stopped. Every
-answer recorded fits (six, [captures §4 and §13](CAPTURES-CX7-2026-11.md)); matched by value. What
+2026-11-17 at 20:21:13 we sent `{1: [1, 2]}` over port 9002 while a mop drying and the dust-bin
+disinfection were running and no dust-bag drying: the answer was `12 02 02 02` = `{2: [2, 2]}` and
+nothing stopped. Every answer that carries field 2 fits (nine by 2026-11-18,
+[captures §4 and §13](CAPTURES-CX7-2026-11.md)); matched by value. What
 the two numbers in field 2 of the 2026-11-13 form stand for is not known.
 
 ### Dock / supply
@@ -315,23 +336,27 @@ the two numbers in field 2 of the 2026-11-13 form stand for is not known.
 | `supply/dry_mop` | Dry mop pads. The app's "Mop drying" (CX7, 2026-11-17) |
 | `supply/dust_gathering` | Empty dust bin into the station. The app's "Dock dust emptying" (CX7) |
 | `supply/dry_station_bag` | Dry and disinfect the dock's dust bag. The app's "Dust bag dry & disinfect" (CX7, 2026-11-17; also seen once on 2026-11-13, 16:33:50) |
-| `supply/dry_dust_bag` | Dry and disinfect the robot's dust cabinet. **Not in the app's Dock panel on a CX7**: there the task ("Dust cabinet disinfection") runs by itself after a vacuum-only job and can only be cancelled. Sent by us once over port 9002 (2026-11-17 20:20:26, empty body): answer `08 01`, and the Dock panel showed "Dust cabinet disinfection" ([captures §13](CAPTURES-CX7-2026-11.md)) |
+| `supply/dry_dust_bag` | Dry and disinfect the **robot's dust bin**. The app calls the task "Dust cabinet disinfection"; the topic name says "bag", but the dock's bag is `supply/dry_station_bag`. **On a CX7 the app's Dock panel has no button that starts it**: it starts by itself after a vacuum-only job that ran to its end, and the panel then lists it with a ✕ to end it. Sent by us over port 9002 with an empty body (2026-11-17 20:20:26, and twice more on 2026-11-18): answer `08 01` and a kind-24 entry in field 46 two seconds later each time; the first time the owner saw the Dock panel list "Dust cabinet disinfection" ([captures §13](CAPTURES-CX7-2026-11.md)) |
 
-On a CX7 (v01.13.11.02; 2026-11-17) each of the five was one
-press in the app's Dock panel, an **empty body**, and an answer of `08 01`. What
+On a CX7 (v01.13.11.02; 2026-11-17) the app sent five of these (`dry_mop`, `dust_gathering`,
+`dry_station_bag` and `wash_and_dry_mop` from its Dock panel, `recall` from the video view), each
+with an **empty body** and answered `08 01`. What
 `robot_base_status` field 3 did next (bytes in [captures §3 and §4](CAPTURES-CX7-2026-11.md)):
 
 | Command | Field 3 afterwards |
 |---|---|
 | `supply/dry_mop` | `{1: 14, 12: 4}` after 1 s ("Drying mop"); ended with `task/force_end {1: [3]}` |
-| `supply/dust_gathering` | `{1: 19, 18: 1}` for 16 s (emptying), then `{1: 19, 18: 4}` (dust-bag drying); a timeline entry `{2: 9, 7: 1}` |
+| `supply/dust_gathering` | `{1: 19, 18: 1}` for 16 s (emptying), then `{1: 19, 18: 4}` (the dock's dust-bag drying); a timeline entry `{2: 9, 7: 1}` |
 | `supply/dry_station_bag` | `{1: 19, 18: 4}` after 1 s (the app: "Drying dock dust bag", about 5 hours) |
 | `supply/wash_and_dry_mop` | `{1: 14}` for 1 s, `{1: 14, 12: 3}` for 2 min 23 s ("Mop washing with hot water"), then `{1: 14, 12: 4}`; a timeline entry `{2: 4, 3: {1: 6}}`. With the robot off the dock (2026-11-13) it first drove home |
 | `supply/recall` | `{1: 10, 10: 2}` after 1 s; field 11 read 2 (docked) 12 s later, the robot having been driven close to the dock by hand |
 | `supply/dry_dust_bag` (sent by us over port 9002, not by the app) | No change while a mop drying was in front (`{1: 14, 12: 4}`); field 32 gained `{1: 14, 12: 6}` and field 46 a kind-24 entry. After a vacuum-only job the same task shows in field 3 as `{1: 14, 12: 6}` |
 
-The app lets the user start a job while the dock is washing or drying; the start cuts the dock
-chore short (2026-11-13).
+The app lets the user start a job while the dock is drying. A start ended a running mop drying
+(four times) and a running dust-bin disinfection (three times). The dock's dust-bag drying was not
+ended by it: it stayed listed in fields 32 and 46 under the same task number through 14 starts and
+was the state in field 3 again after each job (2026-11-13). A start during a mop wash was not
+seen.
 
 ### Cleaning
 
@@ -355,9 +380,9 @@ was a `clean/start_clean`. That app version offers no saved plan for a job.
 |---|---|
 | `map/get_map` | ~80 KB, full map (§8) |
 | `map/get_all_reduced_maps` | ~169 KB, every saved map |
-| `map/get_editable_map` | Editor representation. The app reads it before and after every edit, with the body `08 01 10 00 18 00`; the answer is `{1: 1, 2: <map>, 3: <edit version>}`, about 12.5 KB, and it answers locally too (CX7, 2026-11) |
+| `map/get_editable_map` | Editor representation. The app reads it around its edits, with the body `08 01 10 00 18 00` (twice `… 18 01`, of 90 reads); the answer is `{1: 1, 2: <map>, 3: <edit version>, 4: …}`, 12.5 to 14.5 KB, and it answers locally too (CX7, 2026-11) |
 | `map/operation` | Every edit of the app's map editor (rooms, no-go zones, carpets, furniture, layout). Answers with the whole map. Accepted over port 9002 as well (CX7, 2026-11-16) — see [MAP-FORMAT.md](MAP-FORMAT.md) |
-| `map/check_map_update_info` | Sent with an empty body by the app's "Experimental Functions" › "Furniture/Floor Material Updates"; answered `{2: <a map>}`, 15.9 KB (CX7, seen once, 2026-11-17) |
+| `map/check_map_update_info` | Sent with an empty body by the app's "Experimental Functions" › "Furniture/Floor Material Updates"; answered `{2: <a map>}` (CX7, seen twice: 2026-11-13 16:20:10, 15.7 KB, and 2026-11-17 15:02:15, 15.9 KB; the app action is known for the second only) |
 
 ### Developer
 
@@ -375,10 +400,17 @@ command on any of the 216 topic names the cloud listener was subscribed to:
 
 - **A cruise** ("Cruise": the robot drives to chosen points and takes pictures). The one cruise
   seen was started by a schedule, and no start message appeared at its start time (§6).
-- **Driving by hand** from the app's video view. During about two minutes of driving there was no
-  drive command on a subscribed topic and no web call. The phone's traffic in that time was the
-  video channel, busy in both directions, so the commands probably ride inside it; that is a guess.
-  The video itself is set up by web calls ([CLOUD-API.md](CLOUD-API.md)).
+- **Driving by hand** from the app's video view. The robot was driven in two stretches, about a
+  minute from 15:39:14 and half a minute from 15:41:46. The cloud listener was not connected from
+  15:39:35 to 15:41:23, which covers most of the first stretch; in the roughly 50 s of driving it
+  did hear there was no drive command on a subscribed topic. The phone's web traffic does name
+  one: the app's own request log, posted to its telemetry host, records
+  `telecontrol/set_manual_control_mode` = `MANUAL_CONTROL_MODE_JOYSTICK`, an MQTT request on a
+  topic the listener did not subscribe to, at the start of each stretch (15:39:12, 15:39:14 three
+  times, 15:41:46), each answered by the robot. How the stick movements themselves travel is not
+  seen: that log holds no further `telecontrol/…` request, and the phone's traffic in that time was
+  the video channel, busy in both directions, so they may ride inside it; that is a guess. The
+  video itself is set up by web calls ([CLOUD-API.md](CLOUD-API.md)).
 
 A topic name outside the listener's list would also explain both. What the robot's status showed
 during each is in §7.
@@ -413,7 +445,7 @@ Notes that cost real debugging time:
   v01.08.03.07; a capture of the app's own task on v01.09.05.01 shows the app omitting it.
   See [Corrections](#corrections-things-this-project-got-wrong).
 - **`TaskOption` is not always empty.** Earlier captures showed it empty; on a CX7
-  (v01.13.11.02, iOS app 2.10.90
+  (v01.13.11.02, iOS app 2.10.90 or older
   [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164))
   the app sends `1a 04 08 00 28 00` (`{1: 0, 5: 0}`) and `{1: 1, 5: 0}` with "Freo Mind" on,
   with `CleanParam` tag 9 moving in step (`48 00` → `48 01`); the robot's own task readback then
@@ -444,8 +476,8 @@ simply set to *Meticulous*.
 (v01.13.11.02; @pdb0102, 2026-11-17.) Two of the app's web calls
 carry this same task as JSON ([CLOUD-API.md](CLOUD-API.md)): the **task record** the app lists
 under "Task record" (snake_case names, plain numbers) and the **schedule call** (camelCase names,
-enum values by name). Set against the protobuf of the same start
-(2026-11-17 15:10:05, bytes in [captures §1](CAPTURES-CX7-2026-11.md)):
+enum values by name). Set against the protobuf of the starts they record (the two-room start of
+2026-11-17 15:10:05 and the zone start of 16:09:57; bytes in [captures §1](CAPTURES-CX7-2026-11.md)):
 
 | Protobuf | Narwal's name | Values seen | How sure |
 |---|---|---|---|
@@ -468,7 +500,7 @@ enum values by name). Set against the protobuf of the same start
 | `CleanParam` 6 | `mop_time` | mop passes, 1 or 2 (3 by position, not sent) | Confirmed |
 | `CleanParam` 8 | `overlap_level` | 1 "Standard", 2 "Intensive" (coverage precision) | Confirmed |
 | `CleanParam` 9 | `enable_smart_mode` | 0 or 1, in step with `option` 3.1 | Confirmed |
-| `CleanParam` 3, 7, 10 | two names are left for three tags: `mop_strength_level` and `sweep_mop_sync_time` | 3 = 1, 7 = 1, 10 = 0 in every start seen | **Not placed.** Which tag carries which name was not shown by any capture |
+| `CleanParam` 3, 7, 10 | `mop_strength_level`, `sweep_mop_sync_time`, `enable_heavy_dirty_clean` | 3 = 1, 7 = 1, 10 = 0 in every start seen | Matched by order: the task record's detail view lists ten `param` names, and the seven placed above sit at positions 1, 2, 4, 5, 6, 8 and 9 of that list, which leaves these three for 3, 7 and 10 |
 
 Things to know about these names:
 
@@ -477,8 +509,9 @@ Things to know about these names:
   `build_new_map_before_clean`, `is_calibration` (all false in the record read). `option` tag 5 is
   unnamed. The record also has `excluded_room_ids`, `maintain_floor_items` and `debug_option`,
   with no protobuf counterpart seen.
-- The record is tidied by the server, not a copy of what was sent: for a vacuum-only job it had
-  `mop_humidity: 0` and `mop_time: 0` where the app had sent 2 and 1.
+- The record is not a copy of what was sent: for a vacuum-only job it had `mop_humidity: 0` and
+  `mop_time: 0` where the app had sent 2 and 1. The robot's own read-back drops the same fields
+  (below), so the tidying may be the robot's rather than the server's.
 - The schedule call gives enum value names: `ZONE_TYPE_ROOM`, `CLEAN_MODE_SWEEP_MOP_SYNC` (the
   app's "Vacuum and mop"), `FAN_LEVEL_NORMAL`, `MOP_STRENGTH_LEVEL_NORMAL`, `MOP_HUMIDITY_NORMAL`,
   `OVERLAP_LEVEL_NORMAL`, `TASK_TYPE_SCHEDULED`, `SCHEDULE_TRIGGER_TYPE_CRON`. Going by the
@@ -497,7 +530,8 @@ Things to know about these names:
 
 (v01.13.11.02; 2026-11-17.) **The order travels in the start message
 and nowhere else.** Choosing and dragging rooms on the app's "Adjust cleaning sequence" screen sent
-nothing, neither over cloud MQTT nor as a web call. The start then lists the rooms in the chosen
+nothing to the robot and made no call to an app service (the saved order was only reported to
+Narwal's telemetry host). The start then lists the rooms in the chosen
 order and numbers them in `CleanItem` 3. Hallway (room 4) first, Toilet (room 5) second:
 
 ```
@@ -526,7 +560,8 @@ ZoneOption { 1: 2                       // zone_type: drawn zone
 ```
 
 Coordinates are whole map cells (60 mm, see [MAP-FORMAT.md](MAP-FORMAT.md)), sent as
-varints: a negative value is 64-bit two's complement and a zero is left out. The start of
+varints: a negative value is 64-bit two's complement. The app writes a zero out (`10 00`); the
+robot's read-back of the task leaves it out. The start of
 2026-11-17 16:09:57 was 758 bytes: corners (7, 3) (19, 3) (19, −13) (7, −13) and 56 outline points
 for a rectangle of about 0.7 × 1 m. It begins
 
@@ -535,10 +570,10 @@ for a rectangle of about 0.7 × 1 m. It begins
 ```
 
 and is whole in [captures §8](CAPTURES-CX7-2026-11.md). **That job ran to a normal end** (timeline
-`1.5 = 1`, 101 s), the first zone job seen to do so; the three zone starts of 2026-11-13 ended
-42 s in with fault 0x02310001, as every job did from 16:04 that day, room jobs included. A zone of
-1.4 × 3 m carried 180
-outline points.
+`1.5 = 1`; 101 s from the start command to the closing entry, 61 s of them in the zone), the first
+zone job seen to do so. The three zone starts of 2026-11-13 ended with fault 0x02310001 42 s after
+the robot began the zone, and so did the one room job started after them (16:28). A zone of
+1.4 × 3 m carried 180 outline points.
 
 This is where `ZoneOption` field 4 has a use. The "field 4 was never required" correction in §10
 is about room cleans, and the app's room starts agree with it: they carry neither
@@ -579,7 +614,7 @@ Field names from the decompiled `BuilderInfo`; values live-validated where noted
 | 1 | `errorCode` (repeated; empty when healthy). A fault fills it with a message `{1: code, 2: 2, 3: text}` for some seconds (CX7) — see [Faults](#faults-on-one-cx7) |
 | 2 | Battery %, **float32** |
 | 3 | Nested task status — see below |
-| 11 | Dock flag: 1 off the dock, 2 on the dock, 3 the dock is blowing the mops dry (3 matched by timing; CX7; see [Field 11](#field-11-on-one-cx7)) |
+| 11 | Dock flag: 1 off the dock, 2 on the dock. 3 is also on the dock; what it adds is not settled (CX7; see [Field 11](#field-11-on-one-cx7)) |
 | 13 | Bound account UUID (string) |
 | 20 | Dust box state (enum) |
 | 21 | Dust bag state (enum) — *absent on AX12 v01.08.03.07* |
@@ -594,6 +629,7 @@ Field names from the decompiled `BuilderInfo`; values live-validated where noted
 | 38 | **Disputed** — `100` on every observation. Read as battery *design capacity* in one place and as curing-agent consumption % in another; see §11 |
 | 39 | Station bag state (enum) |
 | 41 | Detergent remaining % (`heavyDetergentRemainPercent`) — **unverified**, `100` on every observation; see §11 |
+| 46 | The tasks that are running: number, kind, stage, paused (CX7; see [Field 46](#field-46-on-one-cx7)) |
 | 47 | Charging status (enum) |
 
 Fields 20/21/35/36/38/39/41 are the consumables group — see [Consumables and station wear](#consumables-and-station-wear).
@@ -607,9 +643,9 @@ Field 3 sub-fields:
 | 3.4, 3.5, 3.6, 3.7 | Activity within a job, one field per mode (CX7; [table below](#robot_base_status-on-one-cx7)) |
 | 3.7 | `1` = returning to dock |
 | 3.10 | Dock sub-state (1 = docked, 2 = docking). With 3.1 = 10 after `supply/recall`, 2 came first and 1 later, while the robot was still driving (CX7, below) |
-| 3.12 | Dock activity (2, 6 observed). 3 washing the mop, 4 drying the mop, 6 dust-cabinet disinfection (CX7, below) |
+| 3.12 | Dock activity (2, 6 observed). 3 washing the mop, 4 drying the mop, 6 drying and disinfecting the robot's dust bin, which the app calls "Dust cabinet disinfection" (CX7, below) |
 | 3.13 | While returning to wash the mop: 1 driving back, 2 docking (CX7; matched by timing) |
-| 3.18 | Purpose unknown; `1` on CX7, where it is one of only two sub-fields present. On a second CX7: 1 while the dock empties the dust bin (16 s), 4 while it dries the dust bag (below) |
+| 3.18 | Purpose unknown; `1` on CX7, where it is one of only two sub-fields present. On a second CX7: 1 while the dock empties the dust bin (16 s), 4 while it dries the dock's dust bag (below) |
 | 3.19 | `1`, with 3.1 = 21, while the robot is driven by hand from the app's video view (CX7) |
 | 3.22 | Cruise stage, with 3.1 = 24 (CX7, below) |
 
@@ -630,9 +666,10 @@ was accepted by the robot with `SUCCESS` in the same state.
 paragraphs above stand as measured on the first robot. On this one,
 `status/get_device_base_status` polled every 5 s over port 9002 followed three cleaning jobs, a
 cruise, a manual drive and the dock's chores change for change, each within one poll of the
-cloud's `status/robot_base_status`. Field 3 carried 3.2, 3.4, 3.10, 3.12, 3.18, 3.19 and 3.22 at
+cloud's `status/robot_base_status`. Field 3 carried 3.2, 3.3, 3.4, 3.10, 3.12, 3.18, 3.19 and 3.22 at
 various times, and field 11 told docked from undocked. `{1: 19, 18: 1}`, the value the first robot
-sat on, appeared here only for the 16 s in which the dock emptied the dust bin. Why the two units
+sat on, appeared here only for the 16 s in which the dock emptied the dust bin after
+`supply/dust_gathering` (seen twice). Why the two units
 differ is not known. What it showed is collected
 [below](#robot_base_status-on-one-cx7).
 
@@ -671,7 +708,7 @@ that table stands for the models it was measured on.
 
 | 3.1 | Seen while | Activity in | How sure |
 |---|---|---|---|
-| 1 | Standby, on or off the dock; also where the robot stands after a fault that ended a job | 3.3 (1, 2, 6: below) | Matched by timing |
+| 1 | Standby, on or off the dock; also where the robot stands after a fault that ended a job | 3.3 (1, 2, 4, 6: below) | Matched by timing |
 | 2 | A vacuum-only job is running | 3.4 | Confirmed by app actions |
 | 3 | A mop-only job is running | 3.5 | Confirmed |
 | 4 | A vacuum-then-mop job is running | 3.7 | Confirmed |
@@ -691,7 +728,7 @@ that reads only 3.1 sees "cleaning" for the whole of a five-hour job.
 | Activity | Vacuum only 3.4 | Mop only 3.5 | Vacuum and mop 3.6 | Vacuum then mop 3.7 |
 |---|---|---|---|---|
 | Self test | 8 | 12 | 12 | 14 |
-| Auto-empty at the start (16 s; not at every start) | 12 | | | |
+| Auto-empty at the start (16 s; not at every start) | 12 | | | 18 |
 | Leaving the dock | 7 | 11 | 11 | 13 |
 | Vacuuming | 3 | | | 7 |
 | Mopping | | 7 | | 9 |
@@ -700,12 +737,15 @@ that reads only 3.1 sees "cleaning" for the whole of a five-hour job.
 | Acquiring its position | 5 | | | |
 | Returning to wash the mop | | | 2 | 2 |
 | Washing the mop | | 4 | 4 | 4 |
-| Returning to charge | | | | 6 |
+| Returning to charge, and charging (the value stayed through the whole recharge) | | | | 6 |
 | Driving home when done | 6 | | | |
 
 The 3.7 column is matched to app screenshots. In 3.4, values 8, 12, 7 and 3 were read off the app
 in that order while they ran (2026-11-16), and 4 came with the app's text "Area cleaning in
-progress" (2026-11-17); 5 and 6 are from the order of events. The 3.5 and 3.6 columns are from the
+progress" (2026-11-17); 5 and 6 are from the order of events. Not in the table: 3.7 = 8 (349
+messages, 2026-11-13 09:33 to 09:42, with 3.14 = 6 beside it in the 342 up to 09:38:51, while the
+robot treated a detected spill; the app's status line read "Mopping in progress" at 09:34) and
+3.7 = 11 (one message).
 order of events only.
 
 **On the dock:**
@@ -715,96 +755,131 @@ order of events only.
 | `{1: 14, 12: 1}`, `{1: 14, 12: 2}` | A wash-and-dry request accepted; driving home for it | Matched by timing (2026-11-13) |
 | `{1: 14, 12: 3}` | "Mop washing with hot water" | Confirmed by an app action |
 | `{1: 14, 12: 4}` | "Drying mop" (planned 5 h) | Confirmed: switched on and off from the app |
-| `{1: 14, 12: 6}` | "Dust cabinet disinfection" (planned 45 min; follows a job that vacuumed) | Confirmed |
+| `{1: 14, 12: 6}` | "Dust cabinet disinfection": the robot's own dust bin being dried and disinfected (planned 45 min). It followed each of the six vacuum-only jobs that ran to their end; it was not seen after jobs that mopped, nor after jobs ended by a fault or by `task/force_end` | Confirmed |
 | `{1: 19, 18: 1}` | Dust emptying, 16 s | Confirmed |
-| `{1: 19, 18: 4}` | "Drying dock dust bag" (about 5 h) | Confirmed |
+| `{1: 19, 18: 4}` | "Drying dock dust bag": the bag in the dock (about 5 h) | Confirmed |
 
 **Return, manual drive and cruise:**
 
 | Field 3 | Seen while | How sure |
 |---|---|---|
-| `{1: 10, 10: 2}` | First value after `supply/recall`; also the last seconds before docking | Seen in two returns. This is the 3.10 of [#142](https://github.com/sjmotew/NarwalIntegration/issues/142) |
-| `{1: 10, 10: 1}` | Later in the first return, for over a minute, while the robot failed to find its way home (the owner watched) | "1 = looking for the dock, 2 = driving to it" is a guess |
-| `{1: 21, 19: 1}` | The robot is driven from the app's video view | Matched by timing; one session |
+| `{1: 10, 10: 2}` | The first value in all seven returns recorded, and the only one in two short ones (31 s and 12 s to the dock); in four it came back for the approach to the dock | This is the 3.10 of [#142](https://github.com/sjmotew/NarwalIntegration/issues/142) |
+| `{1: 10, 10: 1}` | In between, while the robot drove home: 5 to 8 s in four returns of 2026-11-13; not at all in the fifth, nor in the second return of 2026-11-17; for over a minute in the first return of 2026-11-17, in which the robot failed to find its way home (the owner watched) and which `task/force_end` ended | What the two values mean is not known. 3.13 runs the same way on a return to wash the mop (1 driving back, 2 docking) |
+| `{1: 21, 19: 1}` | The robot is driven from the app's video view. In field 3 once, for 31 s, when nothing else was running (a return had just been ended with `task/force_end`). In an earlier drive that began on the dock during a mop drying, field 3 stayed `{1: 14, 2: 1, 12: 4}` and `{1: 21, 19: 1}` showed only as the last entry of field 32 | Matched by timing; one session |
 | `{1: 24, 22: 1}` | Cruise, first 5 s on the dock; again for 8 s after leaving it | One cruise; names from the order of events |
 | `{1: 24, 22: 4}` | Cruise, leaving the dock | |
 | `{1: 24, 22: 3}` | Cruise, driving the points (3 min 12 s) | |
 | `{1: 24, 10: n, 22: 6}` | Cruise, points done, going home; 3.10 ran 1, 3, 1, 2 beside it | |
 
-**Standby** is `{1: 1, 3: n}`. 3.3 = 1 was the usual value on the dock; 6 stood on the dock in the
-minutes before two starts and before the cruise; 2 was seen only off the dock (after a fault that
-ended a job, and after `task/force_end` on a return).
+**Standby** is `{1: 1, 3: n}`. 3.3 = 1 was seen only on the dock: after a task ended there, after a
+restart, and when the robot was set back on the dock after standing off it with 2. It turned
+6 after about 15 minutes of standing idle (seen twice, 2026-11-17), and 6 is what a long-idle robot
+showed. 2 was seen only off the dock (after a fault that ended a job, and after `task/force_end` on
+a return). 4 was seen once, for 45 s off the dock on 2026-11-13, in the seconds in which field 20
+read 2.
 
 **3.2 = 1 reads as "held up", not only "paused by the user".** It was seen after `task/pause`; from
-one second after a fault block appeared until `task/resume` (robot lifted, clean-water tank
-empty), with the activity value unchanged beside it; and on dock chores that wait for another
-one: `{1: 19, 2: 1, 18: 4}` (dust-bag drying paused) and `{1: 14, 2: 1, 12: 4}` (mop drying
+one or two seconds after a fault block appeared (robot lifted, clean-water tank empty) until the
+job went on, with the activity value unchanged beside it: in three of the four cases that was one
+to three seconds after `task/resume`, in the fourth (2026-11-13 14:31) the flag was gone four
+seconds before the app's `task/resume` was recorded; and on dock chores that wait for another
+one: `{1: 19, 2: 1, 18: 4}` (the dock's dust-bag drying paused) and `{1: 14, 2: 1, 12: 4}` (mop drying
 interrupted when the robot was driven off the dock).
 
 #### Field 11 on one CX7
 
-**1 = off the dock, 2 = on the dock, 3 = the dock is blowing the mops dry.** 1 and 2 are confirmed
-(they flip as the robot leaves and docks, in every job recorded). 3 is matched by timing, strongly,
-and nobody stood at the dock to listen. The evidence
-([captures §3](CAPTURES-CX7-2026-11.md)):
+**1 = off the dock, 2 = on the dock. 3 is also on the dock; what it adds is not settled.** 1 and 2
+are confirmed (they flip as the robot leaves and docks, in every job recorded). For 3 two readings
+each explain part of what was recorded and neither explains all of it: "the battery is charging"
+and "the dock is drying the mops". The evidence ([captures §3](CAPTURES-CX7-2026-11.md)):
 
-- **It follows the app's "Mop drying" on and off.** Robot docked at 100 %, no job: `supply/dry_mop`
-  at 15:23:30, field 11 went 2 → 3 at 15:23:33; `task/force_end {1: [3]}` at 15:25:02, 3 → 2 at
-  15:25:04 (2026-11-17; the local poll saw the same).
-- **After a wash it comes 181 s into the drying.** `supply/wash_and_dry_mop`: washing until
-  15:31:52, then field 3 = `{1: 14, 12: 4}` with field 11 still 2; 11 turned 3 at 15:34:53, when
-  `working_status` field 8 (the drying's seconds counter) read 181. The same interval shows twice
-  on 2026-11-13: a mop wash stopped by an empty clean-water tank, and field 11 turned 3 after 182 s
-  and after 181 s of standing paused.
-- **It can read 3 while field 3 reads plain standby.** A manual drive interrupted the drying; back
-  on the dock field 11 read 2 for four seconds, then 3 from 15:42:34 until the robot next left
-  (15:59:08), with field 3 = `{1: 1, 3: 1}` all the while. Field 3 does not always show a running
-  drying; field 11 = 3 was then the only sign.
-- **A short 3 after docking.** On 2026-11-17 it read 3 for 12 s, 11 s and 7 s after the three
-  dockings that ended a vacuum job, a cruise and a zone job, with no mop drying to follow. A short
-  blow of the dryer at arrival would fit; that is a guess. The docking of 2026-11-16 shows no
-  such 3. It also read 3 for 1 to 10 s at the start of three mop washes (2026-11-13).
-- **Through a self test it is simply what it was before the start.** In 20 recorded starts
-  ([captures §3.4](CAPTURES-CX7-2026-11.md)) field 11 kept its value from the last status before the
-  start through the self test in all 19 docked starts (3 in eleven, where the dock was drying mops
-  or dust bag or had just been; 2 in eight); in two of them it then changed during the mop wash that
-  came before leaving (2 → 3 → 2 at 15:43, 3 → 2 at 16:28, 2026-11-13). One start was off the dock.
-- **It read 3 through the whole of a mid-job recharge** (10 % to 80 %, 95 min, 2026-11-13). The
-  mops drying while the robot charges fits; it was not checked.
+For "charging":
 
-Not covered: `{1: 19, 18: 4}` (dust-bag drying) came with field 11 = 3 on 2026-11-13 after mopping
-jobs and with 2 on 2026-11-17 after vacuum jobs. The reading above says the mops were drying
-behind it in the first case; field 3 and field 32 did not show that.
+- **The battery reading rose only while field 11 was 3, or in the second after.** In all
+  recordings it went up 120 times on the dock, every time in a message with field 11 = 3 and never
+  in one with 2; once more it went up in the first message with 1, as the robot left the dock
+  (61 → 62 at 15:57:40, 2026-11-13). Docked below 100 % with field 11 = 2 for 54 minutes in all (30
+  stretches, 2026-11-13), the reading stayed level or fell in every stretch.
+- **It read 3 through the whole of a mid-job recharge** (10 % to 80 %, 95 min, 2026-11-13).
+- **A short 3 after docking.** On 2026-11-17, at 100 %, it read 3 for 12 s, 11 s and 7 s after the
+  three dockings that ended a vacuum job, a cruise and a zone job, with no mop drying to follow. A
+  short top-up charge would fit, and so would a short blow of the dryer; both are guesses. The
+  docking of 2026-11-16 shows no such 3, and neither do three dockings after vacuum-only jobs on
+  2026-11-13. It also read 3 for a few seconds at the start of three mop washes (2026-11-13).
 
-**Two earlier readings are withdrawn.** Until this change this document read 3 as "on the dock
-while a job is in progress", and "charging" was offered in
-[Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164). Both came from
-this same contributor and both are wrong: with no job and the battery at 100 % field 11 followed
-the mop drying; two self tests at 100 % read 2; and the robot docked at 66 % with no job read 2.
-Both readings had followed from a drying being on at the moments looked at. The "3 = charging"
-reading in [#142](https://github.com/sjmotew/NarwalIntegration/issues/142) may have the same
-cause; that is for the owners of those robots to check.
+For "drying the mops":
+
+- **Once it followed the app's "Mop drying" on and off.** Robot docked at 100 % with no cleaning
+  job (the disinfection of the robot's dust bin was running): `supply/dry_mop` at 15:23:30, field 11
+  went 2 → 3 at 15:23:33; `task/force_end {1: [3]}` at 15:25:02, 3 → 2 at 15:25:04 (2026-11-17; the
+  local poll saw the same).
+- **After a wash it came about three minutes into the drying.** `supply/wash_and_dry_mop`: washing
+  until 15:31:52, then field 3 = `{1: 14, 12: 4}` with field 11 still 2; 11 turned 3 at 15:34:53,
+  when `working_status` field 8 (the drying's seconds counter) read 181. On 2026-11-13 the four
+  dryings that followed a wash show the same delay (177 to 187 s), and so do two washes that stood
+  paused for an empty clean-water tank (182 s and 181 s). On that day the battery was below 100 %,
+  so the same moments fit "charging starts three minutes after a wash" just as well.
+
+Against "drying the mops":
+
+- **A mop drying ran with field 11 = 2.** On the evening of 2026-11-17 field 3 read
+  `{1: 14, 12: 4}`, field 46 listed the drying and `working_status` field 8 was counting past two
+  hours, with field 11 = 2 in every message from 20:20:26 to 20:24:10 (battery 100 %). After a new
+  `supply/dry_mop` at 20:29:31 it was still 2 when the recording ended 26 s later; in the afternoon
+  it had turned 3 within 3 s.
+
+Against "charging":
+
+- **At 100 % it still read 3 at times**: the minute and a half of the first bullet under "drying",
+  the short readings after docking, and from 15:42:34 until the robot next left the dock
+  (15:59:08) after a manual drive, with field 3 at standby until a cruise began at 15:59:01. In
+  those 16 minutes nothing else showed a drying: the mop-care task had been ended at 15:41:44 and
+  no `working_status` arrived before the cruise's. A battery that reads 100 % may still be taking a
+  top-up charge; that was not measured.
+
+**Through a self test it is simply what it was before the start.** In 20 recorded cleaning-job
+starts ([captures §3.4](CAPTURES-CX7-2026-11.md)) field 11 kept its value from the last status
+before the start through the self test in all 19 docked starts (3 in eleven, 2 in eight; in one the
+last self-test message already carried the new value); in two of
+them it then changed during the mop wash that came before leaving (2 → 3 → 2 at 15:43, 3 → 2 at
+16:28, 2026-11-13). One start was off the dock.
+
+`{1: 19, 18: 4}` (the dock's dust-bag drying), while it was the state in field 3, came with
+field 11 = 3 for most of its time on 2026-11-13, when the battery was below 100 %, and with 2 on 2026-11-16 and 2026-11-17, when it was
+at 100 % (apart from a few seconds of 3). Fields 3, 32 and 46 showed no mop drying behind it.
+
+**Earlier readings from this contributor.** Until this change this document read 3 as "on the dock
+while a job is in progress"; that is withdrawn (four self tests at 100 % read 2, and 3 was seen
+with no job at all). "Charging" was offered in
+[Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164), then set aside
+because the robot, docked at 66 % with no job, read 2; that observation does not count against it,
+since the battery was not rising in those minutes either. A later comment there gave "it follows
+the mop drying" as the reading; the evening recording above contradicts that as a rule. So our
+data do not contradict the "3 = charging" reading in
+[#142](https://github.com/sjmotew/NarwalIntegration/issues/142) below 100 %, and they leave 3 at
+100 % unexplained.
 
 #### Field 32 on one CX7
 
-Field 32 is repeated and each entry has the form of field 3. In every message looked at its first
+Field 32 is repeated and each entry has the form of field 3. In every message recorded its first
 entry equalled field 3; at times it holds more. It reads as the list of everything that is
 running or waiting, where field 3 shows only the one in front
 ([captures §5.2](CAPTURES-CX7-2026-11.md)):
 
 ```
 field 3 = {1: 14, 12: 4}     field 32 = {1: 14, 12: 4}  {1: 14, 12: 6}  {1: 19, 2: 1, 18: 4}
-                             mop drying, dust-cabinet disinfection, dust-bag drying (paused)
+                             mop drying, dust-bin disinfection, dock dust-bag drying (paused)
 field 3 = {1: 2, 4: 3}       field 32 = {1: 2, 4: 3}  {1: 19, 18: 4}
                              vacuuming; the dock's dust-bag drying goes on meanwhile
 field 3 = {1: 14, 2: 1, 12: 4}   field 32 = {1: 14, 2: 1, 12: 4}  {1: 19, 2: 1, 18: 4}  {1: 21, 19: 1}
                              driven by hand; mop drying and dust-bag drying held up
 ```
 
-When the middle sample was taken the app's Dock panel read "Dust cabinet disinfection" and "Dust
-bag drying paused" for `{1: 14, 12: 6}` with `{1: 19, 2: 1, 18: 4}` behind it. This reading was made
-from the recordings afterwards; no test was built around it. Field 32 does not list the drying
-that field 11 = 3 points to when field 3 is at standby.
+When the first sample was taken the app's Dock panel listed "Drying mop", "Dust cabinet
+disinfection…" and "Dust bag drying paused", in that order (screenshot of 15:23:32). This reading
+was made from the recordings afterwards; no test was built around it.
+
+#### Field 46 on one CX7
 
 **Field 46 reads as the list of tasks running, each with a number, a kind and a stage.** This is
 our reading of five days of recordings and of a test on the evening of 2026-11-17 in which the dock
@@ -814,27 +889,29 @@ Each entry of `46.1`:
 
 | Path | Reads as | How sure |
 |---|---|---|
-| `46.1[].1` | A task number, not a task code. It rose with every new task (by 3 to 6 per dock task, more across a job), was never reused within a day, and was absent (a 0, which protobuf leaves out) on the first task after a restart and after a fault, low numbers following. The dock-bag drying carried 7, 3, 2, 23, 8, 40, 45, 144 and 149; `supply/dry_station_bag` sent twice with a stop between gave 144, then 149 | A new number for the same command: confirmed by commands sent. A counter that starts over: a guess |
-| `46.1[].2` | The kind of task, then for tasks with stages the current stage: `{1: kind}` or `[{1: kind}, {1: stage}]` | Kinds matched to commands sent and to app actions |
-| `46.1[].3` | `1` = paused: in all 80,867 recorded status messages an entry carried it exactly when field 32 held a paused state (`2: 1`), such as `{1: 19, 2: 1, 18: 4}` while the app read "Dust bag drying paused" | Matched by value |
+| `46.1[].1` | A task number, not a task code. It rose with every new task (by 3 to 6 per dock task, once by 9 after a wash-and-dry that began off the dock; more across a job). It was absent (a 0, which protobuf leaves out) on the first job recorded on 2026-11-13, on the first task after the restart of 2026-11-17 and after three of the four faults that ended a job on 2026-11-13, with low numbers following; after the fourth, the next tasks carried 22 and then 2. A number can stand again after such a new start: 7, the number of the morning's dock-bag drying on 2026-11-13, stood on a dock-bag drying again after the faults of the afternoon, and the recordings cannot tell whether that was a new task or the old entry come back. The dock-bag drying carried 7, 3, 2, 23, 8, 40, 45, 144 and 149; `supply/dry_station_bag` sent twice with a stop between gave 144, then 149 | A new number for the same command: confirmed by commands sent. A counter that starts over: a guess |
+| `46.1[].2` | The kind of task, then its stages. Either `{1: kind}` alone, or a list whose first element holds the kind and whose later elements hold stages; more than one stage can be listed (a job heading home for a mop wash showed 20 and 4 together). In a vacuum-then-mop job, once it is past the self test and the auto-empty, the second element is another `{1: 3, 2: {…}}` and the stages come after it. The kind and stage elements can carry further sub-fields beside 1. An entry may lack field 2 altogether: for 16 s on 2026-11-17 the task that a dust emptying had just displaced was listed with its number only. A parser should take the kind from the first element and accept an entry without one | Kinds matched to commands sent and to app actions |
+| `46.1[].3` | `1` = paused: in every recorded status message an entry carried it exactly when field 32 held a paused state (`2: 1`), such as `{1: 19, 2: 1, 18: 4}` while the app read "Dust bag drying paused" | Matched by value |
 
 | Kind | Task (the app's name) | Started by | `task/force_end` item |
 |---|---|---|---|
 | 1 | Idle | | |
-| 3 | A cleaning job. Stages: 18 starting, 12 auto-empty, 5 leaving the dock, none while cleaning, 4 heading home, 20 washing the mop | A job start | |
-| 4 | Returning to the dock | `supply/recall`; after a cancelled start | |
+| 3 | A cleaning job. Stages: 18 starting, 12 auto-empty, 5 leaving the dock, none while cleaning, 4 heading home, 20 washing the mop, 17 returning to charge and charging; 8 in nine messages, eight of them while field 3.4 read 5 (acquiring its position) | A job start | |
+| 4 | Returning to the dock | `supply/recall` (six of the seven seen; the seventh began while the listener was not connected) | |
 | 9 | Mop care ("Drying mop"). Stages: 18, 20 washing, 21 drying; a drying alone shows 21 throughout | `supply/dry_mop`, `supply/wash_and_dry_mop` | 3 |
 | 12 | Dust emptying, about 16 s; kind 25 follows by itself | `supply/dust_gathering` | |
 | 13 | Most likely the robot driven by hand from the video view (seen twice) | | |
-| 24 | Dust-cabinet disinfection ("Dust cabinet disinfection"); follows each vacuum-only job by itself; no button for it in the app | `supply/dry_dust_bag` (sent by us; the app never sent it) | 5 |
-| 25 | Dock dust-bag drying and disinfection ("Drying dock dust bag", about 5 hours) | `supply/dry_station_bag`; follows every emptying by itself | 1 and 2, sent together |
-| 28 | A cruise | A schedule | |
+| 24 | Drying and disinfection of the robot's dust bin (the app: "Dust cabinet disinfection"); followed each vacuum-only job that ran to its end, by itself; the app has no button that starts it | `supply/dry_dust_bag` (sent by us; the app never sent it) | 5 |
+| 25 | Dock dust-bag drying and disinfection ("Drying dock dust bag", about 5 hours) | `supply/dry_station_bag`; follows every emptying by itself | 1 (the app sends 1 and 2 together; 1 alone ended it when we sent it, 2026-11-18) |
+| 28 | A cruise. Stages seen: 18, 5, 29 (driving the points), 4, 8 | A schedule | |
 
-So field 3 shows the task in front, field 32 the states of all of them, and field 46 adds kind,
-stage and a number. When the dust-cabinet disinfection started beside a running mop drying
+So field 3 shows the task in front, field 32 the states of all of them (but for the 16 s above, the
+two lists had the same number of entries in every message), and field 46 adds kind,
+stage and a number. When the disinfection of the robot's dust bin started beside a running mop drying
 (2026-11-17 20:20:28), field 3 did not change, field 32 gained `{1: 14, 12: 6}` and field 46 a
-kind-24 entry. Starting the dock-bag drying ended a running mop drying (20:24:10); a wash and dry
-started during a dock-bag drying, and both went on (15:29). For telling the dock's tasks apart on
+kind-24 entry. Starting the dock-bag drying ended a running mop drying (20:24:10, seen once); a wash
+and dry started during a dock-bag drying, and both stayed listed, the dock-bag drying paused behind
+it (15:29). For telling the dock's tasks apart on
 this unit, the kind in field 46 was enough, the two drying tasks included.
 
 ### `status/working_status` — metrics, not state
@@ -855,8 +932,9 @@ is a mistake this project has made in both directions:
 Whether this robot answers or broadcasts `status/working_status` locally was not tested; the
 project's "Silent on CX7" list (§9) covers it. The cloud path delivered it twice a second,
 with the counters moving once a second, while a client kept the stream alive and a job or a dock
-chore was running: on 2026-11-17 the app was open and sending keep-alives from 14:38, yet no
-`working_status` and no `display_map` arrived until the job started at 15:10:06. What the fields
+chore was running: on 2026-11-17 another client's keep-alives had been on the broker since 10:39
+and the app was open from 14:38, yet no `working_status` and no `display_map` arrived until the job
+started at 15:10:06. What the fields
 held ([captures §3.2, §9, §10](CAPTURES-CX7-2026-11.md)):
 
 | Field | Seen | How sure |
@@ -864,15 +942,15 @@ held ([captures §3.2, §9, §10](CAPTURES-CX7-2026-11.md)):
 | 1 | Progress in **percent** (`50.0`, `100.0`), not 0..1. It counts the mop washes too: a single combined pass stood at 58 % when the robot went home to wash | Matched to app screenshots (2026-11-13) |
 | 2 | Cleaned area, m² | Matched to app screenshots |
 | 3 | Cleaning time, seconds. The app shows whole minutes, rounded down | Matched to app screenshots |
-| 4 | Absent from every message of 2026-11-17 | |
+| 4 | Absent from every message recorded | |
 | 5 | Repeated, one entry per room of the job: `{1: room id, 2: vacuum rounds done, 3: mop rounds done, 4: combined rounds done}` | 5.2 and 5.3 confirmed against the app; 5.4 and 5.1 matched by value |
 | 6 | The room being cleaned; in a drawn-zone job the zone's id | Confirmed for rooms |
 | 7 | During a cruise: text, `{"task":"[x: …\ny: …\n, x: …]"}`, the cruise points in map cells | One cruise |
-| 8, 9 | Mop drying: seconds so far, and 18000 (the app's "about 5 hours"). Field 8 appeared 2 s after `supply/dry_mop` and with the drying state after a wash, counted by one a second, and went when the drying was ended or the robot left the dock | Matched by timing |
-| 10, 11 | Dust-cabinet disinfection: seconds so far, and 2700 (45 min). Field 10 began one second after field 3 turned `{1: 14, 12: 6}` and counted on through a mop drying that ran in front of it | Matched by timing |
+| 8, 9 | Mop drying: seconds so far, and 18000 (the app's "about 5 hours"). Field 8 appeared 3 s after `supply/dry_mop` and with the drying state after a wash, counted by one a second, stood still from the moment the drying was paused by a manual drive (17 s before the robot left the dock), and went when the drying was ended | Matched by timing |
+| 10, 11 | Disinfection of the robot's dust bin (the app's "Dust cabinet disinfection"): seconds so far, and 2700 (45 min). Field 10 began within two seconds of field 3 turning `{1: 14, 12: 6}` (six onsets) and counted on through a mop drying that ran in front of it | Matched by timing |
 | 12 | A seconds counter for the current step; it keeps its last value after the job | Matched by timing only |
 | 13, 15 | 18000 and 600 in every message | Agrees with the table above for 13 |
-| 19 | `{1: 1}` while field 3 is `{1: 14, 12: 6}`, empty otherwise | |
+| 19 | `{1: 1}` while the dust-bin disinfection runs, that is while field 32 holds a `{1: 14, 12: 6}` entry, also when another task is the one in field 3; empty otherwise | Matched by value (2026-11-17) |
 | 20 | During a cruise: `{1: start time (ns), 2: seconds running, 3: points set, 4: points done}`. 20.2 stood still while the robot was held up by a fault; 20.4 went 1, 2, 3 as the app showed "Cruise point completed n/3" | Matched by value; one cruise |
 
 ### `map/display_map` — live position
@@ -899,9 +977,12 @@ On a CX7 (v01.13.11.02; cloud path only: the local socket was not tested for it,
 in §9) the positions in 1.1 are **map grid cells of 60
 mm**, not decimetres: 12,282 positions of one
 job, drawn 1:1 on the map's grid, lie on the floor and trace the furniture. The message arrived
-twice a second, and its field 7 carried detected objects (7.5, 7.6) and treated spills (7.8, 7.9)
-rather than a zlib grid. The two readings differ; the table above stands for the models it was
-measured on. Details are in [MAP-FORMAT.md](MAP-FORMAT.md).
+twice a second. Its field 7 does not match the table above either. In every one of the 19,356
+messages recorded, 7.1 and 7.2 held two running numbers (7.2 is always 7.1 + 6; they step by one
+and start low again with a new job), not a width and a height; 7.3 held a zlib blob that unpacks
+to between 0 and 5.6 KB and never to 7.1 × 7.2 bytes; and 7.7 held a second zlib blob. Beside them
+came, at times, detected objects (7.5, 7.6) and treated spills (7.8, 7.9). The table above stands
+for the models it was measured on. Details are in [MAP-FORMAT.md](MAP-FORMAT.md).
 
 ### Other broadcasts
 
@@ -909,9 +990,9 @@ measured on. Details are in [MAP-FORMAT.md](MAP-FORMAT.md).
 |---|---|
 | `upgrade/upgrade_status` | 2 status, 3 progress, 4 stage, 7 current firmware, 8 target firmware |
 | `status/download_status` | OTA download state |
-| `status/time_line_status` | Session timeline — one message per row and status line the app shows; taken apart for a CX7 [below](#statustime_line_status-on-one-cx7) |
+| `status/time_line_status` | Session timeline — the rows and status lines the app shows, as entries of field 1; taken apart for a CX7 [below](#statustime_line_status-on-one-cx7) |
 | `status/point_navi_plan_traj` | The route the robot plans to drive next: `{1: [{1: x, 2: y}, …]}`, float32, map cells. On a CX7 **broadcast on the cloud path** about once a second whenever the robot drove a planned route (cleaning jobs, a return to the dock, a cruise); see the note under "Silent on CX7" in §9 |
-| `status/streaming_info` | Cloud path: about once a second while the app's live video is open, `{1: counter, 3: 1, 6: n, 7: n}` with 4 and 5 at times; it stops when the viewer leaves (CX7, 2026-11-17). The video itself does not travel on these topics ([CLOUD-API.md](CLOUD-API.md)) |
+| `status/streaming_info` | Cloud path: about once a second while the app's live video is open, `{1: counter, 3: 1, 6: n, 7: n}`, with 4 in most messages and 5 in a few (the last 31 of the 423 held 1 and 7 only); it stops when the viewer leaves (CX7, 2026-11-17). The video itself does not travel on these topics ([CLOUD-API.md](CLOUD-API.md)) |
 | `report/clean_report` | End-of-session summary: 3 elapsed, 6 start, 7 end, 12 detail, 33 end-reason string (localized) |
 | `developer/planning_debug_info` | Bumper/cliff/mop-collision sensor debug |
 
@@ -920,16 +1001,22 @@ A robot mid-OTA refuses commands it would normally accept. If `upgrade_status` a
 anything about your payload.
 
 On a CX7 (2026-11) `status/download_status` arrived on the cloud path as `08 02`
-(`{1: 2}`) about once a second throughout every recording, idle or working, and did not change while
-the robot
-downloaded a 17 MB voice pack. There it says nothing about a download in progress.
+(`{1: 2}`) about four times in five seconds whenever a client's keep-alive was in force, idle or
+working, and stopped 60 s after the last keep-alive, like `working_status`. During four voice-pack
+downloads it carried more, for 12 to 20 s each:
+`{1: 2, 2: percent, 3: 1 while loading and 2 when done, 5: language code, 6: pack id}`, for example
+`08 02 10 24 18 01 2a 02 65 6e 32 08 43 58 58 5f 30 30 30 31` (36 %, "en", `CXX_0001`). The first
+message of a download had field 3 alone, and the percentage appeared a few seconds in.
 
 ### `status/time_line_status` on one CX7
 
-(v01.13.11.02; @pdb0102, 2026-11.) The robot pushes one message for each
-row and
-each status line of the app's timeline. On the cloud path it needs no keep-alive and came in every
-mode. Locally, `info/get_clean_time_line` returns the same entries as a list in field 2.1, with the
+(v01.13.11.02; @pdb0102, 2026-11.) The robot pushes the rows and status lines of the app's timeline
+as entries of field 1: usually one entry per message, at times two or three (field 1 is repeated;
+6 of the 208 messages recorded). On the cloud path it came whenever a job, a dust emptying, a mop
+wash or a cruise produced an entry (three of the seven recordings; the other four held none of
+these), in every mode, and it needs no keep-alive: 33 messages arrived more than a minute after
+the last one. Locally, `info/get_clean_time_line` returns the same
+entries as a list in field 2.1, with the
 same time stamps (§11). Read from two full days of jobs with the app beside them; bytes in
 [captures §2.3, §8, §9](CAPTURES-CX7-2026-11.md).
 
@@ -939,12 +1026,12 @@ Everything sits inside field 1:
 |---|---|---|
 | 1.1 | Time stamp, nanoseconds since the epoch | Matched by value |
 | 1.2 | Phase: 1 start and dock work, 4 cleaning, 5 fault, 6 job ended, 9 emptying the dust bin | Confirmed against the app |
-| 1.3 | With phase 4: `{1: status, 2: work block, 5: strategy card, 6 and 7: lists}` (below) | |
-| 1.4 | With phase 1: 1 self test, 4 washing the mop before or between passes | 1 and 4 confirmed |
+| 1.3 | With phase 4: `{1: status, 2: work block, 5: strategy card}`. In a job's first entry (phase 1): `{6: flags}`; in its closing entry (phase 6): `{7: flags}` (below) | |
+| 1.4 | With phase 1: 1 self test, 4 washing the mop before or between passes. 2 came three times, each right after the self-test entry of a Freo Mind job; its meaning is not known | 1 and 4 confirmed |
 | 1.5 | With phase 6, how the job ended: **1 completed, 7 ended by a fault, 9 ended by the user** | Confirmed |
 | 1.6 | The fault block ([Faults](#faults-on-one-cx7)) | Confirmed |
 | 1.7 | 1 = this message opens a new row | Matched by position |
-| 1.8 | Number of the row. A cleaning job started again at 1; the dock actions and the cruise that followed a job went on counting from its last row | Matched by position |
+| 1.8 | Number of the row. A cleaning job started again at 1; the dock actions and the cruise that followed a job went on counting from its last row, except once after a job that a fault had ended (row 1 again) | Matched by position |
 
 Status values in phase 4 (1.3.1):
 
@@ -983,18 +1070,23 @@ Zone type and id are those of the start command: 1 and the room id for a room, 2
 for a drawn zone (the app's "Area1"). `<work>` (1.3.2.4) is 2 vacuuming, 3 mopping, 4 both
 (confirmed). 1.3.2.3 read 1 in every start entry and 2 in every end entry of 2026-11-17; in the
 long jobs of 2026-11-13 it also counted steps within a row, which was not worked out. Seen the
-same way over the cloud push and in the local `info/get_clean_time_line` answer.
+same way over the cloud push and in the local `info/get_clean_time_line` answer. Exceptions: an end
+entry also closes a room when the job is ended in it, and came once without a start entry (a job
+ended during the self test); and four end entries with zone type 2 and no id came without a start
+entry in a Freo Mind job with no drawn zone, at its spill stops (2026-11-13 09:34 to 09:38).
 
 With "Freo Mind" on, a new row also carries a **strategy card** in 1.3.5, which the app shows as
 the room's card: 1.3.5.1 floor (1 wood, 2 tile; confirmed), 1.3.5.4 suction (4 = "Max";
 confirmed), 1.3.5.5 and 1.3.5.6 mop humidity and downward pressure in an order not settled
 (1 = "Slightly dry" / "Soft press", 2 = "Standard" / "Hard press"), and 1.3.5.3 and 1.3.5.7 on a
 room's first vacuum row, one of which is the tag "Not cleaned for long" (a guess). A vacuum-only
-card has 1 and 4 only. The first row of a job carries a list in 1.3.6 (the app's "Strategy"; 5 =
-"Dynamic mop washing with hot water", confirmed; 1, 3, 4 are auto adjustment, space perception and
-path planning in an order not settled) and the last a list in 1.3.7 (the app's "Execute"; 4 =
-"Mop Drying", confirmed; 1, 2, 5 are dust cabinet disinfection, UV disinfection of the dust bag and
-dock self-cleaning in an order not settled). "Smart cleaning strategy switching" has no value of
+card has 1 and 4 only. A job's first entry (phase 1, the self test) carries flags in 1.3.6 (the
+app's "Strategy"; field 5 set = "Dynamic mop washing with hot water", confirmed; 1, 3, 4 are auto
+adjustment, space perception and path planning in an order not settled), and its closing entry
+(phase 6) carries flags in 1.3.7 (the app's "Execute"; field 4 set = "Mop Drying", confirmed; 1, 2,
+5 are disinfection of the robot's dust bin, UV disinfection of the dock's dust bag and dock
+self-cleaning in an order not settled). Each is a message whose fields are set to 1, not a list of
+values; both were seen in three jobs. "Smart cleaning strategy switching" has no value of
 its own: the app shows it for a few seconds when the robot sends the vacuuming status again.
 
 Outside cleaning jobs: `{2: 9, 7: 1}` when the dock empties the dust bin (at a job's start and
@@ -1004,19 +1096,24 @@ cruise as at the start of a cleaning job. The cruise seen got no closing entry.
 #### Faults on one CX7
 
 A fault is a block `{1: code, 2: 2, 3: text}`. The text is UTF-8 with Chinese labels: code, level,
-domain, node, cause. It appears in two places at once:
+domain, node, cause. In the status message a sixth line (the cause of an application-system error)
+was added a moment after the block first appeared; for the lifted robot and the empty tank the
+timeline's copy kept the five-line form. It appears in two places at once:
 
-- **`robot_base_status` field 1**, for some seconds: 10 s and 2 s for the lifted robot (cleaning
-  job, cruise), 4 s and 3 s for the empty water tank. Field 1 is present and empty at all other
+- **`robot_base_status` field 1**, for 1 to 10 s (eight sightings; time stamps are whole seconds):
+  10 s and 2 s for the lifted robot (cleaning job, cruise), 4 s and 3 s for the empty water tank,
+  between 1 and 6 s for the four `0x02310001` faults. Field 1 is present and empty at all other
   times.
-- **The timeline's 1.6**: with status 23 in phase 4 when the fault hit a cleaning job, or as an
-  entry of phase 5 when it hit the cruise. One second later status 28 follows if the job is held,
-  or the closing entry with **1.5 = 7** and the block repeated if the job is over.
+- **The timeline's 1.6**: with status 23 in phase 4 (the lift in a cleaning job, the four
+  `0x02310001` faults), or as an entry of phase 5 (the empty water tank in a cleaning job, the lift
+  in the cruise). Status 28 followed within 10 s. Where the fault ended the job, the closing
+  entry with **1.5 = 7** and the block repeated came in between (four of four). The second
+  empty-tank fault of 2026-11-13 showed in field 1 only: no timeline entry came with it.
 
 | Code | The robot's text | The app showed | What it was, and what followed |
 |---|---|---|---|
-| `0x01010035` | not kept | "(2006) Water outlet error of the clean water tank. Please check if there's water in the tank." and "Mop washing paused" | The clean-water tank was empty. The job waited with 3.2 = 1; `task/resume` after a refill continued it (2026-11-13) |
-| `0x02310001` (36765697) | Level Error; robot, perception application; main control board, perception node; "Robot Perception System Error!" | A request to restart the robot or contact customer service | Ended the job (1.5 = 7); the robot went to standby where it stood. On 2026-11-13 every job from 16:04 on ended this way exactly 42 s after work began. Gone on 2026-11-16; the cause was never found |
+| `0x01010035` (16842805) | Level Error; dock; dock driver board MCU; "station clean water tank is empty when washing mop" | "(2006) Water outlet error of the clean water tank. Please check if there's water in the tank." and "Mop washing paused" | The clean-water tank was empty. The job waited with 3.2 = 1; `task/resume` after a refill continued it (2026-11-13) |
+| `0x02310001` (36765697) | Level Error; robot, perception application; main control board, perception node; "Robot Perception System Error!" | A request to restart the robot or contact customer service | Ended the job (1.5 = 7); the robot went to standby where it stood. On 2026-11-13 all four jobs from 16:04 on ended this way, each 42 s after work began. Gone on 2026-11-16; the cause was never found |
 | `0x02310031` (36765745) | Level Error; robot, perception application; main control board, perception node; "robot hangs up in the air" | "(1017) The robot is suspended. Please restart it in an unobstructed location." with "Issue resolved. Continue task." | The robot was lifted off the floor. The job was held, not ended; `task/resume` continued it (2026-11-17, twice: in a cleaning job and in a cruise). The cleaning job closed with 1.5 = 1; the cruise went on and got no closing entry and no status 13 |
 
 The app's four-digit numbers are its own.
@@ -1089,29 +1186,31 @@ normal rather than an error — an AX12 on v01.08.03.07 omits 21 and 35 entirely
 that assumes a dust-bag health score exists will render a permanently empty gauge. Report
 absent fields as unknown; do not substitute zero.
 
-**What a CX7 sent in these fields** (v01.13.11.02; @pdb0102; five
-cloud recordings, 2026-11-13 to 2026-11-17, 77,819 `robot_base_status` messages). Observations
+**What a CX7 sent in these fields** (v01.13.11.02; @pdb0102; all the
+cloud recordings of 2026-11-13 to 2026-11-17, 80,849 `robot_base_status` messages, overlaps between
+recordings counted once). Observations
 only; they bear on the open questions in §11 without settling them.
 
 | Field | Seen |
 |---|---|
-| 20 | `1` always, except `2` for 46 s on 2026-11-13 (16:06:41 to 16:07:27), robot off the dock; field 25.2 held `{1: 1, 2: 33685554}` (`0x02020032`) for the same seconds. The owner emptied the dust bin that afternoon; the minute was not noted, so "bin out" is matched by timing only |
+| 20 | `1` always, except `2` on 2026-11-13 from 16:06:41, robot off the dock: the last message with 2 came at 16:06:56, no status arrived for the next 31 s, and at 16:07:27 it read 1 again. Field 25.2 held `{1: 1, 2: 33685554}` (`0x02020032`) in the same messages, and field 3.3 read 4 in all but the first two of them. The owner emptied the dust bin that afternoon; the minute was not noted, so "bin out" is matched by timing only |
 | 21 | **Absent** from every message |
 | 23 | `1` always, except `2` twice on 2026-11-13 (13:43:48 to 13:43:52 and 13:52:58 to 13:53:01): the clean-water tank was empty, both times. Field 25.5 held `{1: 1, 2: 16842805}` (`0x01010035`, the code of the fault block that field 1 carried in the same seconds) |
-| 24 | `1` always. The dirty-water tank was never full in a recording |
-| 25 | `{2: '', 3: '', 4: '', 5: '', 6: ''}` (`12001a0022002a003200`) except in the two cases above |
+| 24 | `1` in all but two messages: `2` at 14:29:59 on 2026-11-13, while a mop wash stood paused (field 3 = `{1: 4, 2: 1, 7: 4}`); field 25.6 held `{1: 1, 2: 16842806}` (`0x01010036`) in one of the two. What the owner did at the dock in that minute was not noted |
+| 25 | `{2: '', 3: '', 4: '', 5: '', 6: ''}` (`12001a0022002a003200`) except in the three cases above |
 | 26 | Present during jobs and following the job's suction: 1, 2, 3, 4 all seen; absent at times on the dock |
 | 29 | 1, 2, 3 during jobs that mop; absent in every message of the vacuum-only days |
-| 35 | Present in all but 6 messages. A float that only fell: 17.46 on the morning of 2026-11-13, 8.56 on the afternoon of 2026-11-17. It stepped down at dust emptyings (15:10:27 and 15:26:42 on 2026-11-17, by 0.03 and 0.08) and by 0.667 at 13:34:30 on both 2026-11-13 and 2026-11-17. 0.667 a day is 100 in 150 days; that it is a daily step is matched by those two days only |
+| 35 | Present in all but 6 messages. A float that only fell: 17.46 on the morning of 2026-11-13, 8.56 on the afternoon of 2026-11-17. It stepped down at the six dust emptyings recorded, by 0.02 to 3.49, and by 0.667 at 13:34:30 on both 2026-11-13 and 2026-11-17; between recordings it fell by 0.667 over one day and by 1.333 over two. 0.667 a day is 100 in 150 days; a daily step fits all of that, and was seen happening on those two days only |
 | 36 | `1786307669` in every message (2026-08-09 20:34:29 UTC). Nothing was reset on the station bag during the recordings |
 | 38 | `100` in every message |
 | 39 | `3` in every message |
 | 41 | `100` in every message. No heavy-duty detergent cartridge is installed on this dock (the app: "Not installed") |
 | 47 | **Absent** from every message, docked or not, charging or full |
 
-So here field 23 = 2 did mean "clean-water tank needs attention" once, field 20 = 2
-came with a status code of its own, field 35 behaves like a wear figure for the station bag, and
-fields 38, 39 and 41 never moved in five days. Field 41 reading 100 with no cartridge installed
+So here field 23 = 2 did mean "clean-water tank needs attention" both times it appeared, field 20 = 2
+and field 24 = 2 each came once with a status code of their own, field 35 behaves like a wear figure
+for the station bag, and fields 38, 39 and 41 never moved in five days. Field 41 reading 100 with no
+cartridge installed
 does not fit "detergent remaining". The battery was not at 100 % for most of 2026-11-13 while 38
 read 100, which does not fit a battery reading either; "design capacity" is not ruled out.
 
@@ -1292,7 +1391,8 @@ say what each carried. Of these, `map/operation`, `map/get_editable_map`,
 `status/get_device_base_status`, `info/get_clean_time_line` and `clean/current_clean_task/get` were
 also exercised over port 9002, and so were `clean/cur_plan/get` (answered `{1: 2}`,
 robot idle), `task/get_continue_task` (empty body), `common/get_feature_list` and `config/get`
-(read-only probes, 2026-11-17 about 16:20, one try each); the rest were only watched on the cloud
+(read-only probes, 2026-11-17 about 16:20, one try each, noted by hand: no raw file was kept); the
+rest were only watched on the cloud
 path.
 `map/get_vision_image` (body `{1: 1, 2: <object number>}`) answered there with the address of an
 encrypted picture ([CLOUD-API.md](CLOUD-API.md)); `map/enable_temp_map` and
@@ -1356,7 +1456,8 @@ These exist as topics but do not serve data locally:
 
 On a CX7 (v01.13.11.02; @pdb0102, 2026-11) these things the app does
 were web
-calls to Narwal's own servers, with **no message to the robot on any subscribed topic**. They are
+calls to Narwal's own servers, with **no command to the robot on any subscribed topic** (opening a
+job's report also sent `map/enable_temp_map`, a read, over the broker). They are
 documented in [CLOUD-API.md](CLOUD-API.md):
 
 | What | Seen |
@@ -1367,7 +1468,7 @@ documented in [CLOUD-API.md](CLOUD-API.md):
 | Device location, device sharing, privacy policies, "Device Log Upload" | Web only; the last is written to a server-side "device shadow" |
 | Siri shortcuts ("Third-party Control") | Web only, stored per phone: the shortcut list went to Narwal's own server. The Alibaba IoT hosts the app contacts were not read |
 | Live video and talk | Set up by web calls; the stream is not on these topics. The robot reports `status/streaming_info` meanwhile |
-| "Area Unit" (m², ft², Ping) | Kept in the app; nothing sent anywhere |
+| "Area Unit" (m², ft², Ping) | Kept in the app; nothing sent to the robot or to an app service |
 
 ---
 
@@ -1410,13 +1511,16 @@ drawn on the map; for a room it sends neither (§6).
 This document said, from 2026-11-16 to this change, that field 11 = 3 on a CX7 means "on the dock
 while a job is in progress"; "charging" was also on offer. Both readings came from one contributor
 (@pdb0102, [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164)) and
-were drawn from one afternoon in which, as it turned out, the dock was drying mops every time
-anyone looked. A day with the dock's own buttons pointed to another reading (matched by timing, not
-proven): 3 followed "Mop drying" on and off within two seconds on a robot that was docked, full and
-idle (§7).
+were drawn from one afternoon. A day with the app's Dock-panel buttons then brought a third
+reading, "it follows the mop drying": 3 followed "Mop drying" on and off within three seconds on a
+robot that was docked at 100 % with no cleaning job. That one did not last either: the same evening
+a mop drying stood at 2 for minutes. Checked against every recording, "charging" fits all that was
+seen below 100 % battery, and nothing so far explains 3 at 100 % (§7).
 
 **Lesson: a value that correlates with "job running" in every capture may only correlate with
-what jobs leave behind.** Switch the suspected cause on and off by itself before naming a field.
+what jobs leave behind.** Switch the suspected cause on and off by itself before naming a field,
+and test a new reading against every recording already made, not only against the capture that
+suggested it: the second and the third reading here each lasted a day.
 
 ### The room-name table was wrong for everyone
 
@@ -1502,8 +1606,9 @@ message "(1017) The robot is suspended. Please restart it in an unobstructed loc
 are in [captures §2](CAPTURES-CX7-2026-11.md). Three things follow:
 
 - **The block stood for about 10 s here, and a 5 s poll caught it twice. That was luck.** In the
-  four sightings on the cloud it stood 10 s, 2 s (the same lift fault during the cruise) and 4 s and
-  3 s (the water-tank fault of 2026-11-13). The 5 s local poll caught one of the two it could have
+  eight sightings on the cloud it stood between 1 and 10 s: 10 s and 2 s (this lift fault, in the
+  job and in the cruise), 4 s and 3 s (the water-tank fault of 2026-11-13) and 1 to 6 s (the four
+  `0x02310001` faults of 2026-11-13). The 5 s local poll caught one of the two it could have
   seen: it missed the 2 s one in the cruise. A client that polls should take the fault from the
   timeline instead (`info/get_clean_time_line`, below), where it stays.
 - **Unlike `0x02310001` this fault did not end the job.** 3.1 stayed 2 and there was no closing
@@ -1538,14 +1643,15 @@ wash the mop, 4 washing the mop, 6 returning to charge. For 3.4 (vacuum only): 8
 auto-empty, 7 leaving the dock and 3 vacuuming were read off the app in that order (2026-11-16), 4
 working a drawn zone came with the app's text (2026-11-17), 6 driving home is from event order.
 Dock-side states seen: `{1: 14, 12: 4}` mop drying, `{1: 14, 12: 6}`
-dust-cabinet disinfection, 3.18 = 4 dust-bag drying. **Field 11**: 1 off the dock, 2 on the dock,
-**3 = the dock is blowing the mops dry** (matched by timing, strongly). The reading given here
-before, "on the dock while a job is in progress", came from this same contributor and is
-**withdrawn**: on 2026-11-17 field 11 followed the app's "Mop drying" on and off within two
-seconds on a robot that was docked, full and idle; after a wash it turned 3 exactly 181 s into the
-drying; it read 3 for 7 to 12 s after each docking that ended a job that day; and through a self
-test it is simply what it was just before the start (19 docked starts). The evidence and what it
-leaves open are under
+disinfection of the robot's dust bin (the app's "Dust cabinet disinfection"), 3.18 = 4 the dock's
+dust-bag drying. **Field 11**: 1 off the dock, 2 on the dock; **3 is also on the dock, and what it
+adds is not settled.** The reading given here before, "on the dock while a job is in progress",
+came from this same contributor and is **withdrawn**. Below 100 % battery, 3 coincided with the
+battery rising (120 rises on the dock, none of them with 2). At 100 % it followed the app's "Mop drying" on and
+off within three seconds once (2026-11-17), yet the same evening a mop drying two hours into its
+run read 2; after a wash it turned 3 about three minutes into the drying; it read 3 for 7 to 12 s
+after each docking that ended a job that day; and through a self test it is simply what it was
+just before the start (19 docked starts). The evidence for and against each reading is under
 [Field 11](#field-11-on-one-cx7) in §7. **Confirmed over the local socket on the
 same unit** (second capture in the discussion, 2026-11-16): `status/get_device_base_status`
 polled every 5 s through a vacuum-only job answered 31 of 31 times (53 of 53 counting the
@@ -1568,8 +1674,8 @@ sure each is are in
 |---|---|
 | `{1: 2, 4: 4}` | Working a drawn zone; the app: "Area cleaning in progress" (the reading from event order, now with the app's text) |
 | `{1: 24, 22: n}` | A cruise: 22 = 1 preparing, 4 leaving the dock, 3 driving the points, 6 going home |
-| `{1: 21, 19: 1}` | Driven by hand from the app's video view |
-| `{1: 10, 10: n}` | Returning to the dock after `supply/recall`: 2 first, 1 later; the 3.10 of [#142](https://github.com/sjmotew/NarwalIntegration/issues/142) |
+| `{1: 21, 19: 1}` | Driven by hand from the app's video view, seen in field 3 once (31 s, with nothing else running); during a drive that began on the dock in a mop drying it showed only in field 32 |
+| `{1: 10, 10: n}` | Returning to the dock after `supply/recall`: 2 at first, usually 1 for a while, 2 again before docking; what the values mean is not known. The 3.10 of [#142](https://github.com/sjmotew/NarwalIntegration/issues/142) |
 | `{1: 14, 12: 3}` | The dock is washing the mop |
 | `{1: 19, 18: 1}` | The dock is emptying the dust bin (16 s) |
 | 3.2 = 1 beside any of these | Held up: during a fault that waits for "Continue", and on a dock chore that is paused or interrupted, as well as after `task/pause` |
@@ -1590,7 +1696,8 @@ job ended from the app, a recharge. Those rest on the cloud recording of 2026-11
 - *Are per-consumable life percentages truly cloud-only?* The app shows them; no local topic
   has produced them. The claim is inherited, not tested. One data point for it: on a CX7
   (v01.13.11.02, 2026-11-16) the app fetched the hours and bars from Narwal's server
-  when its parts page opened ([CLOUD-API.md](CLOUD-API.md)) and asked the robot nothing for them.
+  when its parts page opened ([CLOUD-API.md](CLOUD-API.md)), and the only read it sent the robot,
+  `consumable/get_consumable_info`, came back empty (`0a 00`).
   That shows where the app gets them, not that the robot cannot give them.
 - *Which models send fields 21 and 35?* Absent on AX12 v01.08.03.07. One data point is not a
   rule, and clients currently render a permanently empty dust-bag gauge because of it.
@@ -1609,8 +1716,9 @@ get the end reason.
 More from the same unit (2026-11-17; [captures §2.3, §2.4, §8](CAPTURES-CX7-2026-11.md)):
 
 - **The timeline marks each room and each drawn zone with a start and an end entry**:
-  `3: {1: 1, 2: {1: <zone type>, 2: <id>, 3: 1, 4: 2}}` when the robot begins it and
-  `3: {1: 2, 2: {…, 3: 2, …}}` when it is done, zone type 1 with the room id or zone type 2 with
+  `3: {1: 1, 2: {1: <zone type>, 2: <id>, …}}` when the robot begins it and
+  `3: {1: 2, 2: {…}}` when it is done (the 1 or 2 in 3.1 is the mark; 3.2.3 and 3.2.4 vary with
+  the pass and the mode), zone type 1 with the room id or zone type 2 with
   the zone's id. In a two-room job: Hallway 15:10:34 to 15:12:42, Toilet 15:12:42 to 15:13:50. Seen
   over the cloud push and, entry for entry, in the local answer. Polling it during a job tells
   which room is being cleaned and which are done, without `working_status`.
@@ -1662,7 +1770,7 @@ Also valuable:
 
 - **`nmap -p 9002 <robot_ip>`** on any model not in the README's compatibility table
 - **A robot fault captured live** — pick the robot up mid-clean and record `robot_base_status`
-  (done on a CX7, §11: the block lasted 10 s, 2 s and 3 to 4 s in four sightings and a 5 s poll
+  (done on a CX7, §11: the block lasted 1 to 10 s in eight sightings and a 5 s poll
   caught one of two, so take it from the timeline; other models and other faults are still wanted)
 - **A complete enum decode** from the APK, rather than individual values
 
