@@ -48,6 +48,11 @@ tools/*
 # ...and the dashboard generator, which users run against their own registry.
 !tools/gen_dashboard.py
 !tools/capture_carpet_setting.py
+# ...and the map renderer with its sample answers (docs/MAP-FORMAT.md).
+!tools/map_render.py
+!tools/samples/
+tools/samples/*
+!tools/samples/cx7-get-map*.hex
 captures/
 proto/
 apk/
