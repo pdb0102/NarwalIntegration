@@ -190,6 +190,9 @@ addressed polling, including `status/get_device_base_status`. Clients must treat
 field5 responses as reachability for such models rather than waiting for a broadcast, renewing
 broadcast subscriptions, or reconnecting when broadcasts do not arrive.
 
+That is the local socket. On Narwal's cloud MQTT path one CX7 did broadcast its status, with more
+streams while a client kept them alive ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#1-reading-and-listening)).
+
 Working model:
 
 - **Awake** — broadcasts every ~1.5 s. No broadcast for 15 s means it has gone back to sleep.
@@ -234,7 +237,7 @@ command.
 |---|---|
 | `task/pause` | Pause the current job |
 | `task/resume` | Resume |
-| `task/force_end` | Force stop |
+| `task/force_end` | Force stop. The CX7 app sends it with a body; for a dock task, a list of what to end ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#task-control-and-taskforce_end)) |
 | `task/cancel` | Cancel |
 
 ### Dock / supply
@@ -245,6 +248,48 @@ command.
 | `supply/wash_mop` | Wash mop pads |
 | `supply/dry_mop` | Dry mop pads |
 | `supply/dust_gathering` | Empty dust bin into the station |
+| `supply/wash_and_dry_mop` | Wash the mop pads, then dry them. **On a CX7 this, not `supply/wash_mop`, is what the app's "Wash Mop" sends** |
+| `supply/dry_station_bag` | Dry and disinfect the dock's dust bag. **What the CX7 app's "Dust bag dry & disinfect" sends** |
+| `supply/dry_dust_bag` | Dry and disinfect the robot's own dust bin. The CX7 app has no button for it; the task starts by itself after a vacuum-only job that ran to its end |
+
+The last three rows are from one CX7 (v01.13.11.02; @pdb0102) and are flagged because they bear on
+which command a client should send on CX7 product keys: what each did is in
+[CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#dock-commands), and how the dock's tasks are ended in
+[the section before it](CX7-FREO-Z-ULTRA.md#task-control-and-taskforce_end).
+
+#### The robot's dust bin and the dock's dust bag: the app's words
+
+The official app uses several English words for two different containers, and one of them,
+"dust cabinet", is easy to take for a part of the dock. It is the robot's own bin (one CX7,
+v01.13.11.02; @pdb0102, [#174](https://github.com/sjmotew/NarwalIntegration/issues/174)):
+
+| | The robot's dust bin | The dock's dust bag |
+|---|---|---|
+| The app's English | "dust bin", "dustbox", "dust cabinet"; in some texts "canister" | "dust bag", "dock dust bag", "base station dust bag" |
+| The Chinese original | 尘盒, 尘仓 | 尘袋, 基站尘袋 |
+| Its drying task, as the Dock panel names it | "Dust cabinet disinfection" | "Drying dock dust bag" |
+| Started by | `supply/dry_dust_bag`. The CX7 app has no button for it: it starts by itself after a vacuum-only job that ran to its end | `supply/dry_station_bag` (the app's "Dust bag dry & disinfect"); it also follows every dust emptying by itself |
+| `robot_base_status` field 3 | `{1: 14, 12: 6}` | `{1: 19, 18: 4}` |
+| Kind in `robot_base_status` field 46, the list of running tasks ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#field-46-on-one-cx7)) | 24 | 25 |
+| `task/force_end` item | 5 (`ParallelTaskType.DRY_BAG`, as a comment in the integration's `client.py` names it) | 1 (`ParallelTaskType.DRY_STATION_BAG`) |
+
+So nothing is the wrong way round on this model: `supply/dry_dust_bag` dries the robot's bin and
+`supply/dry_station_bag` the dock's bag, each as the integration names them; only the topic name
+of the first says "bag". The strings behind the table (Android app 2.11.90, its `en-US` and
+`zh-CN` files):
+
+- `dustbox_sterilization_ing` = "Dust cabinet disinfection in progress" (尘仓抑菌中) and its sibling
+  `dustbox_sterilization_pauseing` = "Dust bin disinfection paused" (尘盒抑菌暂停中): one task, both
+  words.
+- `equipment_station_dustbag_popup_context4` = "Dust bin drying underway. Pause the task and start
+  base station dust bag drying and disinfection?" (机器人尘盒烘干中，是否中断任务开始基站尘袋烘干抑菌？):
+  the robot's bin and the dock's bag in one sentence.
+- `home_robot_state_dry_dust_station` = "Drying dock dust bag" (基站尘袋烘干中), and
+  `home_station_context_dry_dust` = "Dust bag dry & disinfect" (尘袋烘干抑菌).
+
+Seen in the app as well (2026-11-18): while "Dust cabinet disinfection" runs, the Dock panel's
+picture lights up the robot sitting in the dock, at its dust bin; for "Drying dock dust bag" it
+shows the bag in the dock's upper compartment.
 
 ### Cleaning
 
@@ -304,7 +349,7 @@ Notes that cost real debugging time:
   v01.08.03.07; a capture of the app's own task on v01.09.05.01 shows the app omitting it.
   See [Corrections](#corrections-things-this-project-got-wrong).
 - **`TaskOption` is not always empty.** Earlier captures showed it empty; on a CX7
-  (v01.13.11.02, app 2.11.90, [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164))
+  (v01.13.11.02, iOS app, [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164))
   the app sends `1a 04 08 00 28 00` (`{1: 0, 5: 0}`) and `{1: 1, 5: 0}` with "Freo Mind" on,
   with `CleanParam` tag 9 moving in step (`48 00` → `48 01`); the robot's own task readback then
   carries `1a 02 08 01`. Sending it empty still works.
@@ -342,6 +387,7 @@ Field names from the decompiled `BuilderInfo`; values live-validated where noted
 | 1 | `errorCode` (repeated; empty when healthy) |
 | 2 | Battery %, **float32** |
 | 3 | Nested task status — see below |
+| 11 | Dock flag: 1 off the dock, 2 on it. On a CX7 also 3 = on the dock and charging, as the official app reads it (tested by altering the field on its way to the app; [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#field-11-on-one-cx7)). Field 47 was never sent by that unit |
 | 13 | Bound account UUID (string) |
 | 20 | Dust box state (enum) |
 | 21 | Dust bag state (enum) — *absent on AX12 v01.08.03.07* |
@@ -401,6 +447,13 @@ send the command and let the robot refuse. Everything the predicates were blocki
 `clean/start_clean` with a room-and-mode CleanTask, `supply/recall`, `task/force_end` —
 was accepted by the robot with `SUCCESS` in the same state.
 
+**On another CX7 the message was a usable state signal** (@pdb0102's, v01.13.11.02; 2026-11). The
+two paragraphs above stand as measured on that robot. On this one, field 3 followed the jobs and
+dock tasks recorded over several days, over the local socket too, and some sub-fields and
+`WorkingStatus` values read differently from the tables here (among them 3.7, 3.10 and 3.18, and
+values 2, 10, 14 and 19). Whether the two robots differ, or the other was watched for too short a
+time to tell, is not known. What this one showed is in [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#3-statusrobot_base_status).
+
 **`WorkingStatus` values are empirical and deliberately do not match the app's compiled
 `TaskType` enum**, whose numbering the field nominally uses. Trust live observation here:
 
@@ -419,6 +472,9 @@ Values 2, 17 and 19 were each discovered when someone's log flooded with an unma
 **No error value has ever been observed** — a robot fault cannot currently be represented.
 If you can capture one (pick the robot up mid-clean), that's a genuinely useful contribution.
 
+That capture now exists for a CX7: a fault is not a `WorkingStatus` value at all but a block in
+field 1 (§11; [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#faults-on-one-cx7)).
+
 ### `status/working_status` — metrics, not state
 
 Names from the decompiled proto. This message reports *progress*, and reading state from it
@@ -432,6 +488,9 @@ is a mistake this project has made in both directions:
 | 4 | `remainedTime` — seconds |
 | 6 | `cleaningZoneId` — the room currently being cleaned |
 | 8..17 | Station drying/sterilization/dust-bag timers. The cumulative counters (9/11/13/15/17) stay constant while idle — field 13 is `totalDryStationBagTime` (18000 = 5 h), once misread as cleaning area because 18000/10000 resembled a plausible 1.8 m² |
+
+On one CX7, on the cloud path, field 1 was a percentage (`50.0`, `100.0`) and field 4 was absent
+from every message ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#statusworking_status)).
 
 ### `map/display_map` — live position
 
@@ -453,13 +512,18 @@ must join exact overlapping coordinates if they want to retain the whole route.
 A `display_map` with position `(0.00, 0.00)` and `ts=0` means the robot has lost map context —
 it is the signature of a job about to abort, not a robot at the origin.
 
+On a CX7 (v01.13.11.02; cloud path only, the local socket was not tested for it) the positions
+in 1.1 are map grid cells of 60 mm, not decimetres, and field 7 does not match the table above
+either ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#mapdisplay_map); [MAP-FORMAT.md](MAP-FORMAT.md)). The table stands for the
+models it was measured on.
+
 ### Other broadcasts
 
 | Topic | Content |
 |---|---|
 | `upgrade/upgrade_status` | 2 status, 3 progress, 4 stage, 7 current firmware, 8 target firmware |
 | `status/download_status` | OTA download state |
-| `status/time_line_status` | Session timeline |
+| `status/time_line_status` | Session timeline. Taken apart for a CX7 in [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#statustime_line_status-on-one-cx7) |
 | `report/clean_report` | End-of-session summary: 3 elapsed, 6 start, 7 end, 12 detail, 33 end-reason string (localized) |
 | `developer/planning_debug_info` | Bumper/cliff/mop-collision sensor debug |
 
@@ -566,6 +630,13 @@ pixel = (value_dm * 10) / (resolution / 10) - origin
 `display_map` reports decimetres; `get_map`'s dock field is decimetres; some other map fields
 are centimetres. Mixing them silently puts the robot in the wrong room on a rendered map.
 
+On a CX7 (v01.13.11.02; @pdb0102) these positions, the dock's included, are in map grid cells of
+60 mm (the map's `resolution`), and the transform is `value − origin` with no scale factor, which
+is what `overlay_to_grid` in the integration already does. No map field in centimetres was found
+on that unit. The evidence is in [MAP-FORMAT.md](MAP-FORMAT.md#3-units-positions-are-in-cells-of-60-mm);
+the other places where its map differs from this section are listed side by side in
+[its section 1](MAP-FORMAT.md#1-the-map-message).
+
 ---
 
 ## 9. Topic reference
@@ -669,10 +740,10 @@ response frame.
 |---|---|---|
 | `/developer/get_robot_info` | ~830 B | Labelled sections: device/product id, network (**including the Wi-Fi SSID and PSK in cleartext**, over the unauthenticated socket), per-component firmware, and a battery block: level, real level, health %, charge cycles, charge-time-remaining, current, voltage, temperature |
 | `/common/upgrade/get_firmware_version` | ~350 B | Per-module firmware: robot mcu/ble/cpu, base-station mcu/ble/cpu, vision ai/cpu, plus sensor modules (`0220_SS_LD02`, `0220_SS_CH01`) |
-| `/config/get` | ~175 B | Settings block. Field 2.1 = `70` (volume-shaped), 2.4.2/2.4.3 = `79200`/`28800` — a 22:00→08:00 do-not-disturb window in seconds — 2.3 = timezone, plus ~8 unmapped flags |
+| `/config/get` | ~175 B | Settings block. Field 2.1 = `70` (volume-shaped), 2.4.2/2.4.3 = `79200`/`28800` — a 22:00→08:00 do-not-disturb window in seconds — 2.3 = timezone, plus ~8 unmapped flags (most are mapped for a CX7 in [SETTINGS.md](SETTINGS.md)) |
 | `/region/get` | ~75 B | Timezone, UTC offset, country, city, and the robot's own wall clock |
 | `/config/language/get_current_voice_info` | ~35 B | Language code, voice-pack version and pack id |
-| `/info/get_clean_time_line` | ~330 B | Session timeline |
+| `/info/get_clean_time_line` | ~330 B | Session timeline. `{1: 1, 2: {1: [entry, …]}}`; 4 bytes (`08 01 12 00`) when there is none; the entries are those of `status/time_line_status` ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#statustime_line_status-on-one-cx7)) |
 | `/consumable/get_consumable_info` | 6 B | Empty payload when nothing needs attention — the §10 trap, and a useful fixture for it |
 
 ### Silent on CX7
@@ -726,6 +797,30 @@ Reported as mandatory on firmware v01.08.03.07, and believed for three days, whi
 merge. A capture of the app's own clean task showed the app omitting field 4 entirely — and a
 firmware that genuinely required it would break the official app. Treat "field X is required"
 as a hypothesis until a capture of the app's traffic confirms it.
+
+The field does exist. On a CX7 Narwal's name for it is `cleaning_bounds`, and the app fills it,
+together with field 3 (`selection_bounds`), for a zone drawn on the map; for a room it sends
+neither ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#a-drawn-zone)).
+
+### `robot_base_status` field 11 = 3 is charging (correcting two earlier wrong interpretations of the field)
+
+This document said, from 2026-11-16, that field 11 = 3 on a CX7 means "on the dock while a job is
+in progress". That reading came from one contributor
+(@pdb0102, [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164)), who
+called it unsettled there the same day and a day later put "it follows the mop drying" in its
+place there, after seeing 3 come 2 s after one `supply/dry_mop` and go 2 s after its end. That
+did not hold either, and the recordings already made said so: mop dryings had stood at 2 for
+minutes four days earlier, and one did again that evening. What settled it was a test and not more
+guesses or correlations: the status message was altered on its way to the official app, and the app
+showed its charging sign with field 11 = 3 and the battery below 100, and not with 2. The app
+treats 3 as charging, and the battery figure rose with 3 and never with 2
+([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#field-11-on-one-cx7)).
+
+**Lesson: a value that correlates with "job running" in every capture may only correlate with
+what jobs leave behind.** Switch the suspected cause on and off by itself before naming a field;
+test a new reading against every recording already made, not only against the capture that
+suggested it; and where the official app displays the thing in question, change the field under
+the app's eyes and watch what it shows.
 
 ### The room-name table was wrong for everyone
 
@@ -781,7 +876,7 @@ entity-level alias normalization, so keeping that option is required for existin
 **The error state — answered on one unit.** It is not a `WorkingStatus` value. On a Freo Z
 Ultra (CX7, `hEA7OEshlx`, v01.13.11.02;
 [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164), @pdb0102,
-captured on the cloud MQTT path, local repeat pending) a fault arrives in **`robot_base_status`
+captured on the cloud MQTT path; the local sighting follows below) a fault arrives in **`robot_base_status`
 field 1** as a message `{1: code, 2: 2, 3: text}` — for example code `0x02310001`
 (36765697), text "Robot Perception System Error!" — while field 3.1 keeps the job's value for a
 few seconds and then goes to `{1: 1, 3: 2}`. Field 1 empties again within seconds. On
@@ -789,6 +884,18 @@ few seconds and then goes to `{1: 1, 3: 2}`. Field 1 empties again within second
 for a stop from the app. A second fault the same day (clean-water tank, `0x01010035`) arrived
 the same way and was resumable with `task/resume`. The integration does not yet surface this;
 it is the obvious shape for an error sensor.
+
+**Seen over the local socket as well** (same unit, 2026-11-17). The robot was lifted off the floor
+during a vacuum job while `status/get_device_base_status` was polled every 5 s over port 9002. Two
+polls in a row answered with field 1 = `{1: 36765745, 2: 2, 3: text}` (`0x02310031`, "robot hangs
+up in the air"), the block the cloud's `robot_base_status` carried in the same seconds. This fault
+held the job and did not end it: `task/resume` continued it, and it later closed with 1.5 = 1.
+The block stood for about 10 s. When the same fault came during a cruise it stood for 2 s and the
+5 s poll missed it, so a polling client should read `info/get_clean_time_line` as well as field 1:
+its answer kept the job's fault as an entry until the list started over with the next cleaning
+job. Not instead of field 1: one earlier fault, seen on the cloud path, showed in field 1 and left
+no timeline entry
+([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#the-fault-over-the-local-socket)).
 
 **Pass count is two fields — answered.** `CleanParam` tag 5 is vacuum passes and tag 6 is
 mop passes. Two app starts for the same room that differ only there show `28 02 30 01` against
@@ -804,19 +911,26 @@ vacuum then mop `{1: 4, 7: n}`. The 3.6 list in §7 and on
 column only, and the "2 while cleaning off the dock" (#124) and "5 while stuck" notes in §7
 may be the same activity numbered differently per column. Matched to app screenshots for 3.7
 (vacuum then mop): 14 self test, 13 leaving the dock, 7 vacuuming, 9 mopping, 2 returning to
-wash the mop, 4 washing the mop, 6 returning to charge. For 3.4 (vacuum only), from event
-order only: 8 self test, 12 auto-empty, 7 leaving the dock, 3 vacuuming, 4 working a drawn
-zone, 6 driving home. Dock-side states seen: `{1: 14, 12: 4}` mop drying, `{1: 14, 12: 6}`
-dust-cabinet disinfection, 3.18 = 4 dust-bag drying. **Field 11 = 3** read as "on the dock while
-a job is in progress": 3 during every self test and for the whole of a mid-job recharge (10 % to
-80 %), 2 when docked with no job, 1 off the dock. **Confirmed over the local socket on the
-same unit** (second capture in the discussion, 2026-11-17): `status/get_device_base_status`
-polled every 5 s through a vacuum-only job answered 48 of 48 times and showed the same field 3
-and field 11 transitions the cloud saw, within seconds: `{1: 1, 3: 6}` on the dock, then
-`{1: 2, 4: 8}` self test, `{1: 2, 4: 12}` auto-empty, `{1: 2, 4: 7}` leaving the dock,
-`{1: 2, 4: 3}` vacuuming, `{1: 2, 4: 6}` driving home, `{1: 19, 18: 4}` and `{1: 14, 12: 6}` back
-on the dock. Field 11 flipped 2 → 1 on leaving and back to 2 on docking. The fault block has
-not yet been seen locally. Whether other models agree is the open question; a Flow capture of
+wash the mop, 4 washing the mop, 6 returning to charge. For 3.4 (vacuum only): 8 self test, 12
+auto-empty, 7 leaving the dock and 3 vacuuming were read off the app in that order, 4 working a
+drawn zone came with the app's text, 6 driving home is from event order. Dock-side states seen:
+`{1: 14, 12: 4}` mop drying, `{1: 14, 12: 6}` disinfection of the robot's dust bin (the app's "Dust
+cabinet disinfection"), 3.18 = 4 the dock's dust-bag drying. **Field 11**: 1 off the dock, 2 on
+the dock, **3 on the dock and charging**, as the official app reads it. That was tested: with the
+status message altered on its way to the app, the app showed its charging sign with field 11 = 3
+and the battery below 100, and not with 2 or at 100. In the recordings the battery figure rose
+with field 11 at 3 and never with it at 2. At 100 % the field still reads 3 at times, as one expects of a pack being topped off after
+its gauge has reached 100; the app shows no sign then ([CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#field-11-on-one-cx7)). This
+replaces the reading given here before, "on the dock while a job is in progress", which was wrong
+(§10). **Confirmed over the local socket on the same unit** (second capture in the
+discussion, 2026-11-17): `status/get_device_base_status` polled every 5 s through a vacuum-only
+job answered every time (31 polls) and showed the same field 3 and field 11 transitions the cloud saw, within seconds:
+`{1: 1, 3: 6}` on the dock, then `{1: 2, 4: 8}` self test, `{1: 2, 4: 12}` auto-empty,
+`{1: 2, 4: 7}` leaving the dock, `{1: 2, 4: 3}` vacuuming, `{1: 2, 4: 6}` driving home,
+`{1: 19, 18: 4}` and `{1: 14, 12: 6}` back on the dock. Field 11 flipped 2 → 1 on leaving and back
+to 2 on docking. The fault block has since been seen locally too (above). All of it, with the rest of
+what this unit showed, is in [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md). Whether other models
+agree is the open question; a Flow capture of
 the same four starts would settle it.
 
 **Consumables — several, tracked together in
@@ -830,7 +944,10 @@ the same four starts would settle it.
   bottle still reads `100` (§7), so not on that model. A capture from another model with a
   visibly low cartridge would settle the rest.
 - *Are per-consumable life percentages truly cloud-only?* The app shows them; no local topic
-  has produced them. The claim is inherited, not tested.
+  has produced them. The claim is inherited, not tested. One data point for it: on a CX7 the app
+  fetched the hours and bars from Narwal's server when its parts page opened
+  ([CLOUD-API.md](CLOUD-API.md)), and the only read it sent the robot, `consumable/get_consumable_info`,
+  came back empty. That suggests where the app gets them, not that the robot cannot give them.
 - *Which models send fields 21 and 35?* Absent on AX12 v01.08.03.07. One data point is not a
   rule, and clients currently render a permanently empty dust-bag gauge because of it.
 - *Are the tank/box/bag enum thresholds right?* We treat `1` as OK and `>= 2` as attention by
@@ -846,7 +963,9 @@ capture). On a model that does not broadcast, polling it once after a job is a l
 get the end reason.
 
 **Unexplored topics.** `/schedule/clean_schedule/get`, `/config/get` and `/config/volume/set`
-are known to exist and have never been probed locally.
+are known to exist and have never been probed locally. For one CX7 the first two are answered
+in [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#1-reading-and-listening); `/config/volume/set` was never seen from the app there and
+is still untried.
 `/consumable/get_consumable_info` **has** now been probed — see §7.
 
 ---
@@ -871,6 +990,7 @@ Also valuable:
 
 - **`nmap -p 9002 <robot_ip>`** on any model not in the README's compatibility table
 - **A robot fault captured live** — pick the robot up mid-clean and record `robot_base_status`
+  (done on a CX7: [CX7-FREO-Z-ULTRA.md](CX7-FREO-Z-ULTRA.md#faults-on-one-cx7); other models and other faults are still wanted)
 - **A complete enum decode** from the APK, rather than individual values
 
 Corrections to this document are welcome as issues or PRs. If something here contradicts what
