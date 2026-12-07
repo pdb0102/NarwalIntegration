@@ -358,6 +358,39 @@ ended by it: it stayed listed in fields 32 and 46 under the same task number thr
 was the state in field 3 again after each job (2026-11-13). A start during a mop wash was not
 seen.
 
+#### The robot's dust bin and the dock's dust bag: the app's words (CX7)
+
+The official app uses several English words for two different containers, and one of them,
+"dust cabinet", is easy to take for a part of the dock. It is the robot's own bin:
+
+| | The robot's dust bin | The dock's dust bag |
+|---|---|---|
+| The app's English | "dust bin", "dust cabinet" (and "dustbox" in its key names) | "dust bag", "dock dust bag", "base station dust bag" |
+| The Chinese original | 尘盒, 尘仓 | 尘袋, 基站尘袋 |
+| Its drying task, as the Dock panel names it | "Dust cabinet disinfection" | "Drying dock dust bag" |
+| Started by | `supply/dry_dust_bag`. The CX7 app has no button for it: it starts by itself after a vacuum-only job that ran to its end | `supply/dry_station_bag` (the app's "Dust bag dry & disinfect"); it also follows every dust emptying by itself |
+| `robot_base_status` field 3 | `{1: 14, 12: 6}` | `{1: 19, 18: 4}` |
+| Kind in field 46 | 24 | 25 |
+| `task/force_end` item | 5 (`ParallelTaskType.DRY_BAG`, as the integration's code names it) | 1 (`ParallelTaskType.DRY_STATION_BAG`) |
+
+So nothing is the wrong way round on this model: `supply/dry_dust_bag` dries the robot's bin and
+`supply/dry_station_bag` the dock's bag, each as the integration names them; only the topic name
+of the first says "bag". The strings behind the table (Android app 2.11.90, its `en-US` and
+`zh-CN` files):
+
+- `dustbox_sterilization_ing` = "Dust cabinet disinfection in progress" (尘仓抑菌中) and its sibling
+  `dustbox_sterilization_pauseing` = "Dust bin disinfection paused" (尘盒抑菌暂停中): one task, both
+  words.
+- `equipment_station_dustbag_popup_context4` = "Dust bin drying underway. Pause the task and start
+  base station dust bag drying and disinfection?" (机器人尘盒烘干中，是否中断任务开始基站尘袋烘干抑菌？):
+  the robot's bin and the dock's bag in one sentence.
+- `home_robot_state_dry_dust_station` = "Drying dock dust bag" (基站尘袋烘干中), and
+  `home_station_context_dry_dust` = "Dust bag dry & disinfect" (尘袋烘干抑菌).
+
+Seen in the app as well (2026-11-18): while "Dust cabinet disinfection" runs, the Dock panel's
+picture lights up the robot sitting in the dock, at its dust bin; for "Drying dock dust bag" it
+shows the bag in the dock's upper compartment.
+
 ### Cleaning
 
 | Topic | Effect |
@@ -614,7 +647,7 @@ Field names from the decompiled `BuilderInfo`; values live-validated where noted
 | 1 | `errorCode` (repeated; empty when healthy). A fault fills it with a message `{1: code, 2: 2, 3: text}` for some seconds (CX7) — see [Faults](#faults-on-one-cx7) |
 | 2 | Battery %, **float32** |
 | 3 | Nested task status — see below |
-| 11 | Dock flag: 1 off the dock, 2 on the dock. 3 is also on the dock; what it adds is not settled (CX7; see [Field 11](#field-11-on-one-cx7)) |
+| 11 | Dock flag: 1 off the dock, 2 on the dock, 3 on the dock and charging (CX7, tested against the official app; see [Field 11](#field-11-on-one-cx7)) |
 | 13 | Bound account UUID (string) |
 | 20 | Dust box state (enum) |
 | 21 | Dust bag state (enum) — *absent on AX12 v01.08.03.07* |
@@ -788,76 +821,43 @@ interrupted when the robot was driven off the dock).
 
 #### Field 11 on one CX7
 
-**1 = off the dock, 2 = on the dock. 3 is also on the dock; what it adds is not settled.** 1 and 2
-are confirmed (they flip as the robot leaves and docks, in every job recorded). For 3 two readings
-each explain part of what was recorded and neither explains all of it: "the battery is charging"
-and "the dock is drying the mops". The evidence ([captures §3](CAPTURES-CX7-2026-11.md)):
+**1 = off the dock, 2 = on the dock, 3 = on the dock and charging.**
 
-For "charging":
+- **1 and 2** flip as the robot leaves and docks, in every job recorded.
+- **3 is charging, by the official app's own reading of the field.** The app shows its charging
+  sign exactly when field 11 is 3 and the battery figure is below 100. This was tested, not
+  inferred: with the robot standing full on its dock, the status message was altered on its way to
+  the app, and the app followed the altered field each time (iOS app 2.11.90, 2026-12-07):
 
-- **The battery reading rose only while field 11 was 3, or in the second after.** In all
-  recordings it went up 120 times on the dock, every time in a message with field 11 = 3 and never
-  in one with 2; once more it went up in the first message with 1, as the robot left the dock
-  (61 → 62 at 15:57:40, 2026-11-13). Docked below 100 % with field 11 = 2 for 54 minutes in all (30
-  stretches, 2026-11-13), the reading stayed level or fell in every stretch.
-- **It read 3 through the whole of a mid-job recharge** (10 % to 80 %, 95 min, 2026-11-13).
-- **A short 3 after docking.** On 2026-11-17, at 100 %, it read 3 for 12 s, 11 s and 7 s after the
-  three dockings that ended a vacuum job, a cruise and a zone job, with no mop drying to follow. A
-  short top-up charge would fit, and so would a short blow of the dryer; both are guesses. The
-  docking of 2026-11-16 shows no such 3, and neither do three dockings after vacuum-only jobs on
-  2026-11-13. It also read 3 for a few seconds at the start of three mop washes (2026-11-13).
+  | The app was sent | The app showed |
+  |---|---|
+  | 100 %, field 11 = 2 (unaltered) | 100 %, not charging |
+  | 60 %, field 11 = 2 | 60 %, not charging |
+  | 60 %, field 11 = 3 | 60 %, charging |
+  | 100 %, field 11 = 3 | 100 %, not charging |
+  | 99 %, field 11 = 3 | 99 %, charging |
 
-For "drying the mops":
+- **The battery figure agrees.** In the recordings it rose 121 times: 120 times in a message with
+  field 11 = 3, once in the first message with 1 as the robot left the dock, and never in a message
+  with 2. Docked below 100 % with field 11 = 2 for about an hour in all, it never rose.
 
-- **Once it followed the app's "Mop drying" on and off.** Robot docked at 100 % with no cleaning
-  job (the disinfection of the robot's dust bin was running): `supply/dry_mop` at 15:23:30, field 11
-  went 2 → 3 at 15:23:33; `task/force_end {1: [3]}` at 15:25:02, 3 → 2 at 15:25:04 (2026-11-17; the
-  local poll saw the same).
-- **After a wash it came about three minutes into the drying.** `supply/wash_and_dry_mop`: washing
-  until 15:31:52, then field 3 = `{1: 14, 12: 4}` with field 11 still 2; 11 turned 3 at 15:34:53,
-  when `working_status` field 8 (the drying's seconds counter) read 181. On 2026-11-13 the four
-  dryings that followed a wash show the same delay (177 to 187 s), and so do two washes that stood
-  paused for an empty clean-water tank (182 s and 181 s). On that day the battery was below 100 %,
-  so the same moments fit "charging starts three minutes after a wash" just as well.
+For a client:
 
-Against "drying the mops":
+- **Charging is `field 11 == 3`.** To match the app, show it only while the battery is below 100.
+- **Docked is not the same as charging.** Below 100 % the robot read 2, with the battery standing
+  still, while the dock washed the mops and for about three minutes after; while the disinfection
+  of the robot's dust bin was the task in front; during a dust collection; for the first seconds
+  after a docking (3 came 4 to 6 s after it, 13 to 20 s after a recall); and once in plain standby
+  at 98 %.
+- **At 100 % it still reads 3 at times** (six stretches of 7 s to 16 minutes on one afternoon, four
+  of them right after a docking). The app shows nothing then.
 
-- **A mop drying ran with field 11 = 2.** On the evening of 2026-11-17 field 3 read
-  `{1: 14, 12: 4}`, field 46 listed the drying and `working_status` field 8 was counting past two
-  hours, with field 11 = 2 in every message from 20:20:26 to 20:24:10 (battery 100 %). After a new
-  `supply/dry_mop` at 20:29:31 it was still 2 when the recording ended 26 s later; in the afternoon
-  it had turned 3 within 3 s.
-
-Against "charging":
-
-- **At 100 % it still read 3 at times**: the minute and a half of the first bullet under "drying",
-  the short readings after docking, and from 15:42:34 until the robot next left the dock
-  (15:59:08) after a manual drive, with field 3 at standby until a cruise began at 15:59:01. In
-  those 16 minutes nothing else showed a drying: the mop-care task had been ended at 15:41:44 and
-  no `working_status` arrived before the cruise's. A battery that reads 100 % may still be taking a
-  top-up charge; that was not measured.
-
-**Through a self test it is simply what it was before the start.** In 20 recorded cleaning-job
-starts ([captures §3.4](CAPTURES-CX7-2026-11.md)) field 11 kept its value from the last status
-before the start through the self test in all 19 docked starts (3 in eleven, 2 in eight; in one the
-last self-test message already carried the new value); in two of
-them it then changed during the mop wash that came before leaving (2 → 3 → 2 at 15:43, 3 → 2 at
-16:28, 2026-11-13). One start was off the dock.
-
-`{1: 19, 18: 4}` (the dock's dust-bag drying), while it was the state in field 3, came with
-field 11 = 3 for most of its time on 2026-11-13, when the battery was below 100 %, and with 2 on 2026-11-16 and 2026-11-17, when it was
-at 100 % (apart from a few seconds of 3). Fields 3, 32 and 46 showed no mop drying behind it.
-
-**Earlier readings from this contributor.** Until this change this document read 3 as "on the dock
-while a job is in progress"; that is withdrawn (four self tests at 100 % read 2, and 3 was seen
-with no job at all). "Charging" was offered in
-[Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164), then set aside
-because the robot, docked at 66 % with no job, read 2; that observation does not count against it,
-since the battery was not rising in those minutes either. A later comment there gave "it follows
-the mop drying" as the reading; the evening recording above contradicts that as a rule. So our
-data do not contradict the "3 = charging" reading in
-[#142](https://github.com/sjmotew/NarwalIntegration/issues/142) below 100 %, and they leave 3 at
-100 % unexplained.
+The data, and how the test was done, are in [captures §3.6](CAPTURES-CX7-2026-11.md). This replaces
+three earlier readings by the same contributor ("on the dock while a job is in progress", then "it
+follows the mop drying", then "not settled"); how they came about is in §10.
+[#142](https://github.com/sjmotew/NarwalIntegration/issues/142) lists 3 on another CX7 as "paused,
+after a task ends, and just before a clean starts": all moments on the dock, where this reading
+puts charging.
 
 #### Field 32 on one CX7
 
@@ -1506,21 +1506,23 @@ The field does exist. On a CX7 (v01.13.11.02, 2026-11) Narwal's name for it is
 `cleaning_bounds`, and the app fills it, together with field 3 (`selection_bounds`), for a zone
 drawn on the map; for a room it sends neither (§6).
 
-### `robot_base_status` field 11 = 3 was not "a job in progress"
+### `robot_base_status` field 11 = 3 is charging, and how three other readings came first
 
-This document said, from 2026-11-16 to this change, that field 11 = 3 on a CX7 means "on the dock
-while a job is in progress"; "charging" was also on offer. Both readings came from one contributor
+This document said, from 2026-11-16, that field 11 = 3 on a CX7 means "on the dock while a job is
+in progress"; "charging" was also on offer. Both readings came from one contributor
 (@pdb0102, [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164)) and
 were drawn from one afternoon. A day with the app's Dock-panel buttons then brought a third
 reading, "it follows the mop drying": 3 followed "Mop drying" on and off within three seconds on a
 robot that was docked at 100 % with no cleaning job. That one did not last either: the same evening
-a mop drying stood at 2 for minutes. Checked against every recording, "charging" fits all that was
-seen below 100 % battery, and nothing so far explains 3 at 100 % (§7).
+a mop drying stood at 2 for minutes. What settled it was a test and not one more correlation: the
+status message was altered on its way to the official app, and the app showed its charging sign
+exactly when field 11 was 3 and the battery below 100 (§7). 3 is charging.
 
 **Lesson: a value that correlates with "job running" in every capture may only correlate with
-what jobs leave behind.** Switch the suspected cause on and off by itself before naming a field,
-and test a new reading against every recording already made, not only against the capture that
-suggested it: the second and the third reading here each lasted a day.
+what jobs leave behind.** Switch the suspected cause on and off by itself before naming a field;
+test a new reading against every recording already made, not only against the capture that
+suggested it; and where the official app displays the thing in question, change the field under
+the app's eyes and watch what it shows.
 
 ### The room-name table was wrong for everyone
 
@@ -1644,15 +1646,9 @@ auto-empty, 7 leaving the dock and 3 vacuuming were read off the app in that ord
 working a drawn zone came with the app's text (2026-11-17), 6 driving home is from event order.
 Dock-side states seen: `{1: 14, 12: 4}` mop drying, `{1: 14, 12: 6}`
 disinfection of the robot's dust bin (the app's "Dust cabinet disinfection"), 3.18 = 4 the dock's
-dust-bag drying. **Field 11**: 1 off the dock, 2 on the dock; **3 is also on the dock, and what it
-adds is not settled.** The reading given here before, "on the dock while a job is in progress",
-came from this same contributor and is **withdrawn**. Below 100 % battery, 3 coincided with the
-battery rising (120 rises on the dock, none of them with 2). At 100 % it followed the app's "Mop drying" on and
-off within three seconds once (2026-11-17), yet the same evening a mop drying two hours into its
-run read 2; after a wash it turned 3 about three minutes into the drying; it read 3 for 7 to 12 s
-after each docking that ended a job that day; and through a self test it is simply what it was
-just before the start (19 docked starts). The evidence for and against each reading is under
-[Field 11](#field-11-on-one-cx7) in §7. **Confirmed over the local socket on the
+dust-bag drying. **Field 11**: 1 off the dock, 2 on the dock, **3 on the dock and charging** (tested
+against the official app; [Field 11](#field-11-on-one-cx7) in §7). The reading given here before,
+"on the dock while a job is in progress", came from this same contributor and is **withdrawn**. **Confirmed over the local socket on the
 same unit** (second capture in the discussion, 2026-11-16): `status/get_device_base_status`
 polled every 5 s through a vacuum-only job answered 31 of 31 times (53 of 53 counting the
 timeline and task reads made beside it; the "48 of 48" posted in the discussion was this

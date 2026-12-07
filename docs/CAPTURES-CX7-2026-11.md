@@ -461,10 +461,59 @@ the start of two washes it read 3 for a few seconds (12:49:53 to 12:49:57; 13:43
 wash stood paused it turned 3 at 13:46:53 and 13:56:01: 182 s and 181 s after the pause marker
 3.2 = 1 appeared (13:43:51, 13:53:00).
 
-### 3.6 Against "3 = the mops are being dried", and for "3 = charging"
+### 3.6 How field 11 = 3 was shown to be charging
 
-A mop drying two hours into its run, with field 11 = 2 throughout (2026-11-17 evening, battery
-100 %; local poll, then the cloud recording, which begins at 20:23:08):
+Three kinds of evidence, the last one a test.
+
+**1. The battery figure** (field 2) through all cloud recordings, overlapping recordings counted
+once. It rose 121 times: 120 times in a message with field 11 = 3, once in the first message with 1
+as the robot left the dock (61 → 62 at 15:57:40, 2026-11-13), never in a message with 2. Docked
+below 100 % with field 11 = 2 (30 stretches on 2026-11-13, about an hour in all) it stayed level or
+fell in every stretch; all eight falls of the figure on the dock came with 2. On 2026-11-16 and
+2026-11-17 it read 100 in every message.
+
+**2. The app's charging sign in screenshots.** The app's battery icon carries a bolt while the
+robot charges. In the screenshots of 2026-11-13 it carries the bolt in nine of the nine
+main-screen pictures taken while field 11 read 3 (11:01:52, 11:02:06, 11:26:07, 11:38:40, 11:42:45,
+11:57:26 and 12:19:16 in the mid-job recharge; 13:52:31 in a paused mop wash; 14:47:16 in a mop
+drying), and in none of the five taken on the dock with 2 (09:41 twice, 14:31:40, 15:03:42,
+15:07:33) nor in those taken off the dock. A picture taken in the second field 11 turned 3
+(10:58:08) still shows none. At 100 % the one usable picture (2026-11-17 15:44:29, field 11 = 3)
+shows no bolt. The pictures are not part of this repository.
+
+**3. The test: change the field under the app's eyes** (2026-12-07, iOS app 2.11.90). The first
+two are correlations; this one is not.
+
+- *Set-up.* The owner's phone was put behind a TLS-intercepting proxy on his own network, so that
+  the app's connection to Narwal's broker passed through it readable (the phone trusts the proxy's
+  root certificate, and the app does not pin certificates; [CLOUD-API.md](CLOUD-API.md)). The
+  robot stood on its dock, full, and sent 100 % with field 11 = 2 the whole time.
+- *What was altered.* Only the status message on its way from the broker to the phone, and only
+  two places in it, each swapped for bytes of the same length so that the MQTT framing around the
+  message stayed valid: the battery (field 2, `15` and a float32) and the dock flag (field 11, `58`
+  and one byte). Matched as `0a 00 15 00 00 c8 42` → `… 70 42` (60.0) or `… c6 42` (99.0), and
+  `58 02 60 01 6a 20` → `58 03 60 01 6a 20`. Nothing was sent to the robot or to Narwal that the
+  app did not send itself, and the robot did nothing different.
+- *The run.* One change at a time, the owner reading the app's battery line aloud after each and
+  recording the screen. Times are when the phone began to receive each form:
+
+```
+09:23:29  as sent: 0a00 15 0000c842 … 5802 6001      100 %, field 11 = 2   app: 100 %, not charging
+09:23:50  altered: 0a00 15 00007042 … 5802 6001       60 %, field 11 = 2   app: 60 %, not charging
+09:24:17  altered: 0a00 15 00007042 … 5803 6001       60 %, field 11 = 3   app: 60 %, charging
+09:24:36  altered: 0a00 15 0000c842 … 5803 6001      100 %, field 11 = 3   app: 100 %, not charging
+09:25:25  altered: 0a00 15 0000c642 … 5803 6001       99 %, field 11 = 3   app: 99 %, charging
+09:25:52  as sent again                              100 %, field 11 = 2   app: 100 %, not charging
+```
+
+- *What it shows.* The second and third lines differ in field 11 alone, and the charging sign
+  came with it; the fourth and fifth differ in the battery figure alone, and the sign came back
+  below 100. So the app shows "charging" exactly when field 11 is 3 and the battery is below 100.
+  The app followed each change within seconds.
+
+**Why not "the dock is drying the mops".** That reading rested on one afternoon (section 3.1). The
+same evening a mop drying two hours into its run read 2 throughout (battery 100 %; local poll,
+then the cloud recording, which begins at 20:23:08):
 
 ```
 local 20:20:26  field 3 = {1: 14, 12: 4}   field 11 = 2   field 46 = {1: {1: 135, 2: [{1: 9}, {1: 21}]}}
@@ -473,12 +522,18 @@ local 20:24:12  field 3 = {1: 19, 18: 4}   field 11 = 2   (after `supply/dry_sta
       20:29:31  field 3 = {1: 14, 12: 4}   field 11 = 2   (after the app's `supply/dry_mop`; still 2 when the recording ends at 20:29:57)
 ```
 
-The battery reading (field 2) through all cloud recordings, overlapping recordings counted once:
-it went up 120 times with the robot on the dock, each time in a message with field 11 = 3 and never
-in one with 2, and once more in the first message with 1 as the robot left the dock (61 → 62 at
-15:57:40, 2026-11-13). Docked below 100 % with field 11 = 2 (30 stretches on 2026-11-13, 54 min in
-all) it stayed level or fell in every stretch. On 2026-11-16 and 2026-11-17 it read 100 in every
-message.
+**Field 11 = 3 at 100 %.** Six stretches, all on 2026-11-17. The app shows no charging sign at 100 %
+whatever the field says, and the battery figure cannot move there, so these recordings do not say
+whether the robot took any current in them:
+
+| From | To | Length | What came before |
+|---|---|---|---|
+| 15:14:16 | 15:14:28 | 12 s | docking after a vacuum job; ended as the disinfection of the robot's dust bin took the front |
+| 15:23:33 | 15:25:04 | 91 s | `supply/dry_mop` put the mop drying in front of that disinfection; ended 2 s after `task/force_end` ended the drying |
+| 15:34:53 | 15:39:30 | 277 s | three minutes into the drying after a wash; ended as the robot was driven off the dock |
+| 15:42:34 | 15:59:08 | 994 s | docking after three minutes off the dock; still 3 when the robot left for a cruise |
+| 16:04:07 | 16:04:18 | 11 s | docking after the five-minute cruise; back to 2 with nothing else changing |
+| 16:11:40 | 16:11:47 | 7 s | docking after a zone job; ended as the disinfection took the front |
 
 ## 4. Dock commands from the app's Dock panel (2026-11-17 15:23 to 15:42)
 
